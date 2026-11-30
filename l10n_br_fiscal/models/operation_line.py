@@ -4,6 +4,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
+from .. import tools
 from ..constants.fiscal import (
     CFOP_DESTINATION_EXPORT,
     FISCAL_COMMENT_LINE,
@@ -13,6 +14,7 @@ from ..constants.fiscal import (
     NFE_IND_IE_DEST_9,
     OPERATION_STATE,
     OPERATION_STATE_DEFAULT,
+    PIS_COFINS_SUNSET_DATE,
     PRODUCT_FISCAL_TYPE,
     TAX_DOMAIN_CBS,
     TAX_DOMAIN_IBS,
@@ -21,6 +23,7 @@ from ..constants.fiscal import (
     TAX_DOMAIN_II,
     TAX_DOMAIN_IPI,
     TAX_DOMAIN_ISSQN,
+    TAX_DOMAINS_PIS_COFINS,
     TAX_FRAMEWORK,
     TAX_FRAMEWORK_NORMAL,
     TAX_ICMS_OR_ISSQN,
@@ -494,6 +497,18 @@ class OperationLine(models.Model):
         else:
             mapping_result["taxes"].pop(TAX_DOMAIN_ICMS, None)
             mapping_result["taxes"].pop(TAX_DOMAIN_ISSQN, None)
+
+        # LC 214/2025 (Reforma Tributária): PIS and COFINS are extinguished
+        # from PIS_COFINS_SUNSET_DATE on, replaced by CBS (already mapped
+        # separately via the tax classification, above). This is checked
+        # last and domain-wide, regardless of which step above matched a
+        # PIS/COFINS tax (company tax definitions, NCM rates, CFOP, the
+        # operation line itself or the partner's fiscal profile all go
+        # through this same mapping_result).
+        doc_date = tools.fiscal_reference_date(company, reference_date)
+        if doc_date >= PIS_COFINS_SUNSET_DATE:
+            for tax_domain in TAX_DOMAINS_PIS_COFINS:
+                mapping_result["taxes"].pop(tax_domain, None)
 
         return mapping_result
 

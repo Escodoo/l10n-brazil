@@ -1,6 +1,8 @@
 # Copyright 2024 KMEE
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
+from datetime import datetime
+
 from odoo.exceptions import ValidationError
 from odoo.tests.common import TransactionCase
 
@@ -308,7 +310,7 @@ class TestOperationLinePisCofins(TransactionCase):
             lambda d: d.tax_domain in ("pis", "cofins")
         ).unlink()
 
-    def _map_piscofins(self):
+    def _map_piscofins(self, reference_date=None):
         taxes = self.line.map_fiscal_taxes(
             company=self.company,
             partner=self.partner,
@@ -318,6 +320,7 @@ class TestOperationLinePisCofins(TransactionCase):
             city_taxation_code=self.env["l10n_br_fiscal.city.taxation.code"],
             national_taxation_code=self.env["l10n_br_fiscal.national.taxation.code"],
             service_type=self.env["l10n_br_fiscal.service.type"],
+            reference_date=reference_date,
         )["taxes"]
         return taxes.get("pis"), taxes.get("cofins")
 
@@ -361,3 +364,30 @@ class TestOperationLinePisCofins(TransactionCase):
             }
         )
         self.assertEqual(self._map_piscofins()[0], pis)
+
+    def test_sunset_date_excludes_piscofins(self):
+        """LC 214/2025: PIS/COFINS no longer apply to documents issued on
+        or after PIS_COFINS_SUNSET_DATE (2027-01-01), replaced by CBS."""
+        self.ncm.piscofins_ids = self.piscofins_varejo
+        self.assertEqual(
+            self._map_piscofins(reference_date=datetime(2027, 1, 1, 3, 0, 0)),
+            (None, None),
+        )
+
+    def test_before_sunset_date_still_applies_piscofins(self):
+        self.ncm.piscofins_ids = self.piscofins_varejo
+        self.assertEqual(
+            self._map_piscofins(reference_date=datetime(2026, 12, 31, 20, 0, 0)),
+            (self.piscofins_varejo.tax_pis_id, self.piscofins_varejo.tax_cofins_id),
+        )
+
+    def test_sunset_date_respects_company_timezone_near_midnight(self):
+        """A document issued at 23:30 on Dec 31st, 2026 in Brazil (UTC-3) is
+        stored as 02:30 UTC on Jan 1st, 2027; PIS/COFINS must still apply,
+        since it is still Dec 31st in the company's local calendar date."""
+        self.company.partner_id.tz = "America/Sao_Paulo"
+        self.ncm.piscofins_ids = self.piscofins_varejo
+        self.assertEqual(
+            self._map_piscofins(reference_date=datetime(2027, 1, 1, 2, 30, 0)),
+            (self.piscofins_varejo.tax_pis_id, self.piscofins_varejo.tax_cofins_id),
+        )

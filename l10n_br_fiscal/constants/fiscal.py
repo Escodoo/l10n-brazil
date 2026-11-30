@@ -2,6 +2,7 @@
 # Copyright (C) 2019  Luis Felipe Mileo - KMEE <mileo@kmee.com.br>
 # License AGPL-3 - See http://www.gnu.org/licenses/agpl-3.0.html
 
+from datetime import date
 
 OPERATION_STATE = [
     ("draft", "Draft"),
@@ -106,6 +107,23 @@ TAX_DOMAIN_PCC = (TAX_DOMAIN_PIS, TAX_DOMAIN_COFINS, TAX_DOMAIN_CSLL)
 
 
 TAX_DOMAIN_PCC_RET = (TAX_DOMAIN_PIS_WH, TAX_DOMAIN_COFINS_WH, TAX_DOMAIN_CSLL_WH)
+
+
+# LC 214/2025 (Reforma Tributária): PIS and COFINS are extinguished and
+# replaced by CBS for fiscal documents issued from this date on.
+PIS_COFINS_SUNSET_DATE = date(2027, 1, 1)
+
+# All PIS/COFINS tax domains (regular, substitution and withholding),
+# excluding TAX_DOMAIN_CSLL: unlike PIS/COFINS, CSLL is not extinguished
+# by the tax reform and must keep applying after PIS_COFINS_SUNSET_DATE.
+TAX_DOMAINS_PIS_COFINS = (
+    TAX_DOMAIN_PIS,
+    TAX_DOMAIN_PIS_ST,
+    TAX_DOMAIN_PIS_WH,
+    TAX_DOMAIN_COFINS,
+    TAX_DOMAIN_COFINS_ST,
+    TAX_DOMAIN_COFINS_WH,
+)
 
 
 TAX_DOMAIN = [
