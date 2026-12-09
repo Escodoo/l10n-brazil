@@ -378,6 +378,25 @@ class FiscalDocument(models.Model):
             )
         return False
 
+    def dfe_utilization_from_bills(self):
+        """Inbox utilization while a vendor bill for this document is posted.
+
+        ``l10n_br_fiscal_dfe`` calls this when accounting is installed. A
+        draft or cancelled bill does not count, so cancelling the bill
+        returns an authorized inbox row to available.
+        """
+        self.ensure_one()
+        # Read-only decision of a computed field shown to users without
+        # access to bills; nothing with sudo is returned.
+        posted = self.sudo().move_ids.filtered(
+            lambda move: (
+                move.company_id == self.company_id
+                and move.move_type in ("in_invoice", "in_refund")
+                and move.state == "posted"
+            )
+        )
+        return "posted" if posted else False
+
     def _check_document_import(self):
         """Ensure an imported fiscal document has the minimum data required
         to generate a valid account move (and a sound SPED basis).
