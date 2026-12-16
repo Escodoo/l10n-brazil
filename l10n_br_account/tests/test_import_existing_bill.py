@@ -563,6 +563,79 @@ class TestImportExistingBill(AccountMoveBRCommon):
         with self.assertRaises(UserError):
             posted._import_onto_existing_move()
 
+    def test_an_imported_bill_cannot_be_retargeted_to_another_document(self):
+        bill = self._vendor_bill(number="990", serie="1")
+        specs = self._line_specs(bill)
+        self._apply(
+            self._wizard(bill, number="990", serie="1", key=self._key(90)), specs
+        )
+        previous = bill.fiscal_document_id
+        original_lines = bill._importable_invoice_lines()
+
+        wizard = self._wizard(
+            bill, number="991", serie="1", key=self._key(91), target=False
+        )
+        wizard._prepare_import_candidates()
+        self.assertNotIn(bill, wizard.candidate_move_ids)
+
+        # A client-side domain or an amount confirmation is not an authorization
+        # to replace the fiscal identity already attached to the bill.
+        wizard.target_move_id = bill
+        wizard.confirm_divergence = True
+        with self.assertRaises(UserError) as blocked:
+            self._apply(wizard, specs)
+        self.assertIn("no longer eligible", str(blocked.exception))
+        self.assertEqual(bill.fiscal_document_id, previous)
+        self.assertEqual(bill._importable_invoice_lines(), original_lines)
+
+        # The model guard also protects callers that do not use the wizard.
+        official = self._create_official(wizard, specs)[1]
+        with self.assertRaises(UserError):
+            bill._apply_imported_fiscal_document(official, confirm_divergence=True)
+        self.assertEqual(bill.fiscal_document_id, previous)
+        self.assertEqual(bill._importable_invoice_lines(), original_lines)
+
+    def test_the_selected_bill_is_revalidated_on_confirmation(self):
+        bill = self._vendor_bill(number="992", serie="1")
+        shell = bill.fiscal_document_id
+        original_lines = bill._importable_invoice_lines()
+        wizard = self._wizard(bill, number="992", serie="1", key=self._key(92))
+        wizard._prepare_import_candidates()
+        self.assertIn(bill, wizard.candidate_move_ids)
+
+        # Simulate a change after the preview but before the confirmation.
+        bill.partner_id = self.partner_b
+        shell.partner_id = self.partner_b
+        with self.assertRaises(UserError) as blocked:
+            self._apply(wizard, self._line_specs(bill))
+        self.assertIn("no longer eligible", str(blocked.exception))
+        self.assertEqual(bill.fiscal_document_id, shell)
+        self.assertEqual(bill._importable_invoice_lines(), original_lines)
+        self.assertFalse(bill.document_key)
+
+    def test_an_official_document_cannot_move_from_another_draft_bill(self):
+        target = self._vendor_bill(number="993", serie="1")
+        shell = target.fiscal_document_id
+        key = self._key(93)
+        wizard = self._wizard(target, number="993", serie="1", key=key)
+        wizard._release_shell_identity(shell)
+        official = self._create_official(wizard, self._line_specs(target))[1]
+
+        other = self._vendor_bill(number="994", serie="1")
+        other.fiscal_document_id = official
+        other.imported_document = True
+        with self.assertRaises(UserError) as blocked:
+            wizard._import_onto_existing_move()
+        self.assertIn("already linked to vendor bill", str(blocked.exception))
+        self.assertEqual(target.fiscal_document_id, shell)
+        self.assertEqual(other.fiscal_document_id, official)
+
+        # Opening the document follows the same reuse policy as opening the bill.
+        action = wizard.action_import_and_open_document()
+        self.assertEqual(action["res_id"], official.id)
+        self.assertEqual(target.fiscal_document_id, shell)
+        self.assertEqual(other.fiscal_document_id, official)
+
     def test_an_imported_draft_opens_without_a_second_bill(self):
         key = self._key(40)
         bill = self._vendor_bill(number="940", serie="1", key=key)

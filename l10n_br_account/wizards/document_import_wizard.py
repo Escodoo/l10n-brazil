@@ -153,7 +153,10 @@ class DocumentImportWizard(models.TransientModel):
             moves |= keyed.move_ids.filtered(
                 lambda move: move.state == "draft" and move.move_type == "in_invoice"
             )
-        return moves
+        return moves.filtered(
+            lambda move: not move.fiscal_document_id.imported_document
+            or move.fiscal_document_id == self.document_id
+        )
 
     def _search_closed_moves(self):
         """Posted or cancelled bills that already use this document identity."""
@@ -262,11 +265,54 @@ class DocumentImportWizard(models.TransientModel):
         if vals:
             shell.write(vals)
 
+    def _validate_target_move_for_import(self, move, document):
+        """Recheck the selected bill immediately before replacing its shell.
+
+        The form domain is only a client-side filter. The bill may also have
+        changed since the preview, and confirming amount differences must not
+        authorize replacing another official fiscal document.
+        """
+        self.ensure_one()
+        move.ensure_one()
+        if move not in self._search_candidate_moves():
+            raise UserError(
+                _(
+                    "The selected vendor bill is no longer eligible for this "
+                    "import. Review the candidates and try again."
+                )
+            )
+        if (
+            move.fiscal_document_id
+            and move.fiscal_document_id.imported_document
+            and move.fiscal_document_id != document
+        ):
+            raise UserError(
+                _(
+                    "Vendor bill %(bill)s is already linked to another imported "
+                    "fiscal document and cannot be replaced.",
+                    bill=move.display_name,
+                )
+            )
+        other_bill = document.move_ids.filtered(
+            lambda candidate: candidate != move
+            and candidate.state != "cancel"
+            and candidate.move_type in ("in_invoice", "in_refund")
+        )[:1]
+        if other_bill:
+            raise UserError(
+                _(
+                    "This fiscal document is already linked to vendor bill "
+                    "%(bill)s and cannot be applied to %(target)s.",
+                    bill=other_bill.display_name,
+                    target=move.display_name,
+                )
+            )
+
     def _import_onto_existing_move(self):
         """Create the official document and apply it to the selected draft bill.
 
-        Key and number of the shell are cleared in the same savepoint as the
-        XML import. A failure restores that identity.
+        Eligibility is checked again inside the savepoint, before the shell's
+        key or number is cleared. A failure restores that identity.
         """
         self.ensure_one()
         move = self.target_move_id
@@ -274,13 +320,15 @@ class DocumentImportWizard(models.TransientModel):
             raise UserError(_("Select a draft vendor bill to complete."))
         shell = move.fiscal_document_id
         with self.env.cr.savepoint():
-            self._release_shell_identity(shell)
             self._find_existing_document()
+            self._validate_target_move_for_import(move, self.document_id)
             if self.document_id:
                 document = self.document_id
             else:
+                self._release_shell_identity(shell)
                 _binding, document = self._create_edoc_from_file()
                 self.document_id = document
+            self._validate_target_move_for_import(move, document)
             if self.date_in_out and not document.date_in_out:
                 document.date_in_out = self.date_in_out
             document._check_document_import()
@@ -350,8 +398,12 @@ class DocumentImportWizard(models.TransientModel):
         self._raise_if_closed_identity()
 
     def action_import_and_open_document(self):
+        self._guard_import_confirmation()
+        existing = self._draft_imported_move()
+        if existing:
+            self.document_id = existing.fiscal_document_id
+            return self.action_open_document()
         if self.target_move_id and not self.create_new_move:
-            self._guard_import_confirmation()
             self._import_onto_existing_move()
             return self.action_open_document()
         self._check_imported_bill_allowed()

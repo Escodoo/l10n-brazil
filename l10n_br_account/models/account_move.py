@@ -1241,6 +1241,29 @@ class AccountMove(models.Model):
                     "The imported fiscal document is already applied to this bill."
                 )
             )
+        previous = self.fiscal_document_id
+        if previous and previous.imported_document and previous != fiscal_document:
+            raise UserError(
+                self.env._(
+                    "Vendor bill %(bill)s is already linked to another imported "
+                    "fiscal document and cannot be replaced.",
+                    bill=self.display_name,
+                )
+            )
+        other_bill = fiscal_document.move_ids.filtered(
+            lambda move: move != self
+            and move.state != "cancel"
+            and move.move_type in ("in_invoice", "in_refund")
+        )[:1]
+        if other_bill:
+            raise UserError(
+                self.env._(
+                    "This fiscal document is already linked to vendor bill "
+                    "%(bill)s and cannot be applied to %(target)s.",
+                    bill=other_bill.display_name,
+                    target=self.display_name,
+                )
+            )
         bill_lines = self._importable_invoice_lines()
         bill_amount = self._product_lines_amount(bill_lines)
         xml_amount = self._product_lines_amount(fiscal_document.fiscal_line_ids)
@@ -1257,7 +1280,6 @@ class AccountMove(models.Model):
                     xml=xml_amount,
                 )
             )
-        previous = self.fiscal_document_id
         product_lines = self.invoice_line_ids
         if product_lines:
             product_lines.with_context(check_move_validity=False).unlink()
