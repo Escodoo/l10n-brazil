@@ -400,10 +400,18 @@ class TestImportExistingBill(AccountMoveBRCommon):
         self.assertEqual(bill.document_key, key)
 
     def _set_move_state(self, move, state):
-        self.env.cr.execute(
-            "UPDATE account_move SET state = %s WHERE id = %s",
-            (state, move.id),
-        )
+        # A direct SQL update tests the guards without triggering the Brazilian
+        # fiscal posting workflow. Give LATAM documents their legal unique name.
+        if state == "posted" and move.l10n_latam_document_type_id:
+            self.env.cr.execute(
+                "UPDATE account_move SET state = %s, name = %s WHERE id = %s",
+                (state, f"TEST-BILL-{move.id}", move.id),
+            )
+        else:
+            self.env.cr.execute(
+                "UPDATE account_move SET state = %s WHERE id = %s",
+                (state, move.id),
+            )
         move.invalidate_recordset()
 
     def _class_method(self, model_name, module_suffix, method_name):
@@ -765,15 +773,19 @@ class TestImportExistingBill(AccountMoveBRCommon):
 
     def test_button_import_rejects_a_document_that_does_not_match(self):
         mismatched = self._vendor_bill(number="981", serie="1")
-        mismatched.fiscal_document_id.partner_id = self.partner_b
+        document = mismatched.fiscal_document_id
+        mismatched.fiscal_document_id = False
+        document.partner_id = self.partner_b
+        mismatched.fiscal_document_id = document
         with self.assertRaises(UserError) as blocked:
             mismatched.with_context(lang="en_US").button_import_fiscal_document()
         self.assertIn("Partner mismatch", str(blocked.exception))
 
         operation = self._vendor_bill(number="982", serie="1")
-        operation.fiscal_document_id.fiscal_operation_id = self.env.ref(
-            "l10n_br_fiscal.fo_venda"
-        )
+        document = operation.fiscal_document_id
+        operation.fiscal_document_id = False
+        document.fiscal_operation_id = self.env.ref("l10n_br_fiscal.fo_venda")
+        operation.fiscal_document_id = document
         with self.assertRaises(UserError) as blocked:
             operation.with_context(lang="en_US").button_import_fiscal_document()
         self.assertIn("Fiscal Operation Type mismatch", str(blocked.exception))
