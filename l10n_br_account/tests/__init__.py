@@ -14,3 +14,6 @@ from . import test_document_import_wizard
 from . import test_fiscal_tax_deductible
 from . import test_deductible_balance
 from . import test_document_correction_message
+from . import test_search_filters
+from . import test_bill_matching_reference
+from . import test_dfe_utilization

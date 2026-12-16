@@ -428,6 +428,11 @@ msgid "Customhouse Charges"
 msgstr ""
 
 #. module: l10n_br_stock_account
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_search
+msgid "Date"
+msgstr ""
+
+#. module: l10n_br_stock_account
 #: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_picking_type__fiscal_operation_id
 msgid "Default Fiscal Operation"
 msgstr ""
@@ -490,6 +495,11 @@ msgstr ""
 #. module: l10n_br_stock_account
 #: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_picking__document_type_id
 msgid "Document Type"
+msgstr ""
+
+#. module: l10n_br_stock_account
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_search
+msgid "Done"
 msgstr ""
 
 #. module: l10n_br_stock_account
@@ -611,8 +621,22 @@ msgid "Fiscal Quantity"
 msgstr ""
 
 #. module: l10n_br_stock_account
+#: model:ir.actions.act_window,name:l10n_br_stock_account.stock_move_fiscal_report_action
+#: model:ir.ui.menu,name:l10n_br_stock_account.stock_move_fiscal_report_menu
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_graph
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_pivot
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_search
+msgid "Fiscal Stock Moves"
+msgstr ""
+
+#. module: l10n_br_stock_account
 #: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_move__fiscal_tax_ids
 msgid "Fiscal Taxes"
+msgstr ""
+
+#. module: l10n_br_stock_account
+#: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_picking__fiscal_total_without_rtc
+msgid "Fiscal Total without RTC Taxes"
 msgstr ""
 
 #. module: l10n_br_stock_account
@@ -639,6 +663,11 @@ msgstr ""
 #. module: l10n_br_stock_account
 #: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_invoice_onshipping__group
 msgid "Group"
+msgstr ""
+
+#. module: l10n_br_stock_account
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_search
+msgid "Group By"
 msgstr ""
 
 #. module: l10n_br_stock_account
@@ -1484,6 +1513,11 @@ msgid "Percentual de mercadoria devolvida"
 msgstr ""
 
 #. module: l10n_br_stock_account
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_search
+msgid "Picking"
+msgstr ""
+
+#. module: l10n_br_stock_account
 #: model:ir.model,name:l10n_br_stock_account.model_stock_picking_type
 msgid "Picking Type"
 msgstr ""
@@ -1495,12 +1529,18 @@ msgstr ""
 
 #. module: l10n_br_stock_account
 #: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_move__product_id
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_search
 msgid "Product"
 msgstr ""
 
 #. module: l10n_br_stock_account
 #: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_move__partner_is_public_entity
 msgid "Public Entity"
+msgstr ""
+
+#. module: l10n_br_stock_account
+#: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_move__amount_rtc_not_included
+msgid "RTC Taxes not Included in Price"
 msgstr ""
 
 #. module: l10n_br_stock_account
@@ -1734,6 +1774,13 @@ msgid "Taxes"
 msgstr ""
 
 #. module: l10n_br_stock_account
+#: model:ir.model.fields,help:l10n_br_stock_account.field_stock_move__amount_rtc_not_included
+msgid ""
+"Taxes of the consumption tax reform (RTC, 'Reforma Tributária do Consumo': the IBS and the CBS) that this line charges on top of its price; zero while they are included in the price. It keeps the amount of when the taxes of the line were computed: a later change in the tax groups does not change it.\n"
+"Example: a line with 10.40 of IPI and 2.70 of IBS and CBS, all charged on top of the price, has 13.10 of taxes not included in the price and 2.70 here."
+msgstr ""
+
+#. module: l10n_br_stock_account
 #: model:ir.model.fields,help:l10n_br_stock_account.field_stock_move__tax_ids
 msgid "Taxes that apply on the base amount"
 msgstr ""
@@ -1809,6 +1856,11 @@ msgid "To Be Invoiced"
 msgstr ""
 
 #. module: l10n_br_stock_account
+#: model_terms:ir.ui.view,arch_db:l10n_br_stock_account.stock_move_fiscal_report_tree
+msgid "Total"
+msgstr ""
+
+#. module: l10n_br_stock_account
 #: model:ir.model.fields,field_description:l10n_br_stock_account.field_stock_picking__total_weight
 msgid "Total Weight"
 msgstr ""
@@ -1816,6 +1868,13 @@ msgstr ""
 #. module: l10n_br_stock_account
 #: model:ir.model.fields,help:l10n_br_stock_account.field_stock_move__financial_total_gross
 msgid "Total amount before any discounts are applied."
+msgstr ""
+
+#. module: l10n_br_stock_account
+#: model:ir.model.fields,help:l10n_br_stock_account.field_stock_picking__fiscal_total_without_rtc
+msgid ""
+"Total of the document without the taxes of the consumption tax reform (RTC, 'Reforma Tributária do Consumo': the IBS and the CBS) charged on top of the price. It is the vNF of the NF-e; the fiscal total, which has them, is its vNFTot.\n"
+"Example: an item of 1,000.00 with 113.00 of IBS and CBS charged on top of the price gives 1,000.00 here and 1,113.00 in the fiscal total."
 msgstr ""
 
 #. module: l10n_br_stock_account

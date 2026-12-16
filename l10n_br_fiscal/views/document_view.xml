@@ -25,6 +25,7 @@
                     date="document_date"
                 />
                 <filter name="date_in_out" string="Date In/Out" date="date_in_out" />
+                <separator name="l10n_br_fiscal_report_filters" />
                 <group expand="0" string="Group By...">
                     <filter
                         string="Month"
@@ -284,6 +285,16 @@
                                     <field
                                         name="fiscal_tax_ids"
                                         widget="many2many_tags"
+                                    />
+                                    <field
+                                        name="ref_document_related_id"
+                                        optional="show"
+                                        attrs="{'column_invisible': [('parent.edoc_purpose', '!=', '4')]}"
+                                    />
+                                    <field
+                                        name="ref_document_item"
+                                        optional="show"
+                                        attrs="{'column_invisible': [('parent.edoc_purpose', '!=', '4')]}"
                                     />
                                     <field name="fiscal_amount_total" sum="Total" />
                                 </tree>

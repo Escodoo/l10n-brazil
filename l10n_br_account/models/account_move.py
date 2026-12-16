@@ -31,6 +31,7 @@ class AccountMove(models.Model):
     _inherit = [
         _name,
         "l10n_br_account.decorator.mixin",
+        "l10n_br_fiscal.report.filter.mixin",
     ]
 
     # an account.move has normally 0 or 1 related fiscal document:
@@ -823,4 +824,13 @@ class AccountMove(models.Model):
         if dummy_lines_to_unlink:
             dummy_lines_to_unlink.unlink()
 
+        move._post_import_move_link(fiscal_document)
         return move_form
+
+    def _post_import_move_link(self, fiscal_document):
+        """Link the imported move to other documents after building its lines.
+
+        This persistent extension point is shared by the interactive wizard,
+        DF-e actions and batch imports. Modules that know the source documents
+        can implement the link without depending on a transient wizard.
+        """
