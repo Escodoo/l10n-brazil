@@ -294,23 +294,35 @@ class NFeImportTest(TransactionCase):
         sample = base64.b64encode(self._nfe_sample_bytes())
         # Form only keeps fields that are on the view. The legal name is not,
         # so read it from the onchange before creating the missing supplier.
-        probe = self.env["l10n_br_fiscal.document.import.wizard"].create(
-            {"file": sample}
-        )
-        probe._onchange_file()
-        partner = probe.issuer_partner_id
-        if not partner:
-            partner = self.env["res.partner"].create(
-                {
-                    "name": probe.issuer_legal_name
-                    or probe.issuer_name
-                    or "NF-e supplier",
-                    "legal_name": probe.issuer_legal_name,
-                    "vat": probe.issuer_cnpj,
-                    "is_company": True,
-                    "country_id": self.env.ref("base.br").id,
-                }
+        # The second pass finds the supplier created on the first one.
+        partner = self.env["res.partner"]
+        probe = self.env["l10n_br_fiscal.document.import.wizard"]
+        for _attempt in range(2):
+            probe = self.env["l10n_br_fiscal.document.import.wizard"].create(
+                {"file": sample}
             )
+            probe._onchange_file()
+            partner = probe.issuer_partner_id
+            if not partner:
+                partner = self.env["res.partner"].create(
+                    {
+                        "name": probe.issuer_legal_name
+                        or probe.issuer_name
+                        or "NF-e supplier",
+                        "legal_name": probe.issuer_legal_name,
+                        "vat": probe.issuer_cnpj,
+                        "is_company": True,
+                        "country_id": self.env.ref("base.br").id,
+                    }
+                )
+        purchase_journals = self.env["account.journal"].search(
+            [
+                ("company_id", "=", self.env.company.id),
+                ("type", "=", "purchase"),
+            ]
+        )
+        if "l10n_latam_use_documents" in purchase_journals._fields:
+            purchase_journals.l10n_latam_use_documents = True
         bill_form = Form(
             self.env["account.move"].with_context(default_move_type="in_invoice")
         )
@@ -327,6 +339,10 @@ class NFeImportTest(TransactionCase):
         ):
             bill_form.l10n_latam_document_number = probe.document_number
         bill = bill_form.save()
+        if "l10n_latam_use_documents" in bill._fields:
+            self.assertTrue(bill.l10n_latam_use_documents)
+            self.assertTrue(bill.l10n_latam_manual_document_number)
+            self.assertEqual(bill.l10n_latam_document_number, probe.document_number)
 
         wizard = self.env["l10n_br_fiscal.document.import.wizard"].create({})
         with Form(wizard) as import_form:
