@@ -12,9 +12,12 @@ from odoo import _, api, fields
 
 from odoo.addons.l10n_br_fiscal.constants.fiscal import (
     CFOP_DESTINATION_EXTERNAL,
+    DOCUMENT_ISSUER_COMPANY,
     EDOC_PURPOSE_COMPLEMENTAR,
     EDOC_PURPOSE_DEVOLUCAO,
     FINAL_CUSTOMER_NO,
+    TAX_FRAMEWORK_SIMPLES,
+    TAX_FRAMEWORK_SIMPLES_EX,
 )
 from odoo.addons.l10n_br_fiscal.constants.icms import ICMS_CST, ICMS_SN_CST
 from odoo.addons.l10n_br_fiscal.tools import remove_non_ascii_characters
@@ -41,6 +44,7 @@ ICMS_SUB_TAGS = [
     "ICMS40",
     "ICMS51",
     "ICMS60",
+    "ICMS61",
     "ICMS70",
     "ICMS90",
     "ICMSPart",
@@ -234,22 +238,18 @@ class NFeLine(spec_models.StackedModel):
     # Framework Spec model's methods
     ################################
 
-    def _export_field(self, xsd_field, class_obj, member_spec, export_value=None):
-        """Override to handle vItem field export"""
-        if xsd_field == "nfe40_vItem":
-            # NT 2025.002 (rules VB01/W60): vItem must be present in every
-            # det when the document exports the IBS/CBS totals, and the sum
-            # of all vItem must match vNFTot. This mirrors the line's
-            # fiscal_amount_total, which already honors each tax group's
-            # "tax_include" flag; in the 2026 transition IBS/CBS/IS are
-            # included in the price, so vItem is the line share of the
-            # current vNF (switching the groups to "outside" makes them
-            # compose vItem automatically, keeping sum(vItem) == vNFTot).
-            if not self.document_id._nfe_export_ibscbs_totals():
-                return False
-            return f"{self.fiscal_amount_total:.2f}"
-
-        return super()._export_field(xsd_field, class_obj, member_spec, export_value)
+    def _export_value_nfe40_vItem(self, class_obj, member_spec, export_value=None):
+        # NT 2025.002 (rules VB01/W60): vItem must be present in every
+        # det when the document exports the IBS/CBS totals, and the sum
+        # of all vItem must match vNFTot. This mirrors the line's
+        # fiscal_amount_total, which already honors each tax group's
+        # "tax_include" flag; in the 2026 transition IBS/CBS/IS are
+        # included in the price, so vItem is the line share of the
+        # current vNF (switching the groups to "outside" makes them
+        # compose vItem automatically, keeping sum(vItem) == vNFTot).
+        if not self.document_id._nfe_export_ibscbs_totals():
+            return False
+        return f"{self.fiscal_amount_total:.2f}"
 
     def _export_fields_nfe_40_prod(self, xsd_fields, class_obj, export_dict):
         nfe40_cProd = self.product_id.default_code or self.nfe40_cProd or ""
@@ -269,6 +269,25 @@ class NFeLine(spec_models.StackedModel):
 
         nfe40_cEAN = self.product_id.barcode or "SEM GTIN"
         export_dict["cEAN"] = export_dict["cEANTrib"] = nfe40_cEAN
+
+        simples_activity = self._nfe_simples_activity()
+        if simples_activity:
+            export_dict["cAtivSN"] = simples_activity
+
+    def _nfe_simples_activity(self):
+        """Activity code of the Simples Nacional of the item (cAtivSN).
+
+        Only the Simples Nacional issuer (CRT 1 or 2) informs it (NT 2026.005),
+        and it comes from the fiscal operation of the line. The pending Simples
+        Nacional option of a regular regime company is not handled.
+        """
+        self.ensure_one()
+        is_simples_issuer = (
+            self.document_id.issuer == DOCUMENT_ISSUER_COMPANY
+            and self.company_id.tax_framework
+            in (TAX_FRAMEWORK_SIMPLES, TAX_FRAMEWORK_SIMPLES_EX)
+        )
+        return is_simples_issuer and self.fiscal_operation_id.simples_ibs_cbs_activity
 
     ###########################################################
     # NF-e tag: DI

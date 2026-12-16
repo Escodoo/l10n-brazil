@@ -7,6 +7,13 @@
         <field name="model">l10n_br_fiscal.document.import.wizard</field>
         <field name="inherit_id" ref="l10n_br_fiscal.document_import_wizard_form" />
         <field name="arch" type="xml">
+            <field name="fiscal_operation_id" position="after">
+                <field
+                    name="created_product_operation_line_id"
+                    invisible="not allow_product_creation or not fiscal_operation_id"
+                    options="{'no_create': True}"
+                />
+            </field>
             <xpath expr="//field[@name='document_serie']" position="after">
                 <field name="nat_op" readonly="1" />
             </xpath>
@@ -28,6 +35,16 @@
             ref="l10n_br_fiscal.document_import_wizard_line_tree"
         />
         <field name="arch" type="xml">
+            <xpath expr="//field[@name='product_code']" position="after">
+                <field
+                    name="operation_line_id"
+                    width="220px"
+                    column_invisible="not parent.allow_product_creation"
+                    readonly="product_id"
+                    domain="[('fiscal_operation_id', '=', parent.fiscal_operation_id), ('product_type', '!=', False)]"
+                    options="{'no_create': True}"
+                />
+            </xpath>
             <xpath expr="//field[@name='cfop_warning']" position="after">
                 <field name="icms_percent" readonly="1" />
                 <field name="icms_value" readonly="1" />

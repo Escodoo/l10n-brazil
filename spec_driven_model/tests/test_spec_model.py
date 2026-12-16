@@ -31,6 +31,7 @@ def _load_fake_models(loader):
         Comment,
         Item,
         Items,
+        PaymentTerm,
         PurchaseOrderType,
         Usaddress,
     )
@@ -57,6 +58,7 @@ def _load_fake_models(loader):
             Comment,
             CommentExtension,
             PurchaseOrderType,
+            PaymentTerm,
             ResPartner,
             FakePurchaseOrder,
             FakePurchaseOrderLine,
@@ -67,9 +69,11 @@ def _load_fake_models(loader):
 
     # import generated spec mixins
     from .fake_mixin import PoXsdMixin
-    from .spec_poxsd import Item, Items, PurchaseOrderType, Usaddress
+    from .spec_poxsd import Item, Items, PaymentTerm, PurchaseOrderType, Usaddress
 
-    loader.update_registry((PoXsdMixin, Item, Items, Usaddress, PurchaseOrderType))
+    loader.update_registry(
+        (PoXsdMixin, Item, Items, Usaddress, PaymentTerm, PurchaseOrderType)
+    )
 
     # inject the mixins into existing Odoo models
     from .spec_purchase import (
@@ -94,6 +98,21 @@ class TestSpecModel(TransactionCase, FakeModelLoader):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # The remaining schema models import access rights for these groups.
+        # Real consumers provide them in their own security data.
+        for name, label in (
+            ("group_user", "Spec Test User"),
+            ("group_manager", "Spec Test Manager"),
+        ):
+            group = cls.env["res.groups"].create({"name": label})
+            cls.env["ir.model.data"].create(
+                {
+                    "module": "spec_driven_model",
+                    "name": name,
+                    "model": "res.groups",
+                    "res_id": group.id,
+                }
+            )
         cls.loader = FakeModelLoader(cls.env, cls.__module__)
         cls.loader.backup_registry()
         cls.addClassCleanup(cls.loader.restore_registry)
@@ -138,7 +157,7 @@ class TestSpecModel(TransactionCase, FakeModelLoader):
         )
         self.assertEqual(
             list(self.env["fake.purchase.order"]._poxsd10_stacking_points.keys()),
-            ["poxsd10_items"],
+            ["poxsd10_paymentTerm", "poxsd10_items"],
         )
 
         # let's ensure fields are remapped to their proper concrete types:
@@ -521,6 +540,17 @@ class TestSpecModel(TransactionCase, FakeModelLoader):
 
     def test_access_group_falls_back_to_a_dependency(self):
         mixin = type(self.env["spec.mixin"])
+        # setUpClass provides module-level groups for the ACL imports of the
+        # other tests; this one exercises the fallback, so remove them first.
+        data = self.env["ir.model.data"].search(
+            [
+                ("module", "=", "spec_driven_model"),
+                ("name", "in", ("group_user", "group_manager")),
+            ]
+        )
+        groups = self.env["res.groups"].browse(data.mapped("res_id"))
+        data.unlink()
+        groups.unlink()
         # spec_driven_model has no group: base, its dependency, has group_user
         self.assertEqual(
             mixin._spec_access_group(self.env, "spec_driven_model", "user"),

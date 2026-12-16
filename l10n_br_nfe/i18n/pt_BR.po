@@ -1788,6 +1788,11 @@ msgid "Default"
 msgstr "Padrão"
 
 #. module: l10n_br_nfe
+#: model:ir.model.fields,field_description:l10n_br_nfe.field_l10n_br_fiscal_document_import_wizard__created_product_operation_line_id
+msgid "Default Operation Line of New Products"
+msgstr ""
+
+#. module: l10n_br_nfe
 #: model:ir.model,name:l10n_br_nfe.model_nfe_40_defensivo
 #: model:ir.model.fields,field_description:l10n_br_nfe.field_nfe_40_agropecuario__nfe40_defensivo
 msgid "Defensivo Agrícola / Agrotóxico"
@@ -1937,7 +1942,7 @@ msgstr "Exibir PIS/COFINS"
 #. module: l10n_br_nfe
 #: model:ir.model.fields,field_description:l10n_br_nfe.field_l10n_br_nfe_danfe_profile__display_partner_order
 msgid "Display Partner Order Data"
-msgstr ""
+msgstr "Exibir Dados do Pedido do Parceiro"
 
 #. module: l10n_br_nfe
 #: model:ir.model.fields,field_description:l10n_br_nfe.field_l10n_br_nfe_danfe_profile__display_product_additional_info
@@ -2631,6 +2636,11 @@ msgstr "ICMS51"
 #: model:ir.model.fields.selection,name:l10n_br_nfe.selection__l10n_br_fiscal_document_line__nfe40_choice_icms__nfe40_icms60
 msgid "ICMS60"
 msgstr "ICMS60"
+
+#. module: l10n_br_nfe
+#: model:ir.model.fields.selection,name:l10n_br_nfe.selection__l10n_br_fiscal_document_line__nfe40_choice_icms__nfe40_icms61
+msgid "ICMS61"
+msgstr ""
 
 #. module: l10n_br_nfe
 #: model:ir.model.fields.selection,name:l10n_br_nfe.selection__l10n_br_fiscal_document_line__nfe40_choice_icms__nfe40_icms70
@@ -4466,6 +4476,22 @@ msgstr ""
 "Colegiada da ANVISA (RDC)."
 
 #. module: l10n_br_nfe
+#: model:ir.model.fields,field_description:l10n_br_nfe.field_l10n_br_nfe_import_xml_products__operation_line_id
+msgid "Operation Line"
+msgstr ""
+
+#. module: l10n_br_nfe
+#: model:ir.model.fields,help:l10n_br_nfe.field_l10n_br_fiscal_document_import_wizard__created_product_operation_line_id
+msgid ""
+"Operation line proposed for the XML items that match no product. The XML "
+"only tells why the issuer sold the goods, not why the company bought them: "
+"the product created for the item gets the product fiscal type of the line "
+"(resale, use and consumption, fixed asset...), so the bill gets that line "
+"and its CFOP. Change it item by item in the products list below when the "
+"purchase mixes purposes."
+msgstr ""
+
+#. module: l10n_br_nfe
 #: model:ir.model.fields.selection,name:l10n_br_nfe.selection__l10n_br_nfe_md_event__event_type__nao_realizado
 msgid "Operação não Realizada"
 msgstr "Operação não realizada"
@@ -4868,6 +4894,8 @@ msgid ""
 "Print the partner's order number and item (xPed and nItemPed) in the product "
 "description."
 msgstr ""
+"Imprime o número e o item do pedido do parceiro (xPed e nItemPed) na "
+"descrição do produto."
 
 #. module: l10n_br_nfe
 #: model:ir.model.fields,help:l10n_br_nfe.field_l10n_br_nfe_danfe_profile__display_product_additional_info
@@ -5009,6 +5037,13 @@ msgstr "Protocolo de status resultado do processamento da NF-e"
 #: model_terms:ir.ui.view,arch_db:l10n_br_nfe.report_danfe_nfce
 msgid "Protocolo:"
 msgstr "Protocolo:"
+
+#. module: l10n_br_nfe
+#: model:ir.model.fields,help:l10n_br_nfe.field_l10n_br_nfe_import_xml_products__operation_line_id
+msgid ""
+"Purpose of the purchase of this item. The product created for it gets the "
+"product fiscal type of the line."
+msgstr ""
 
 #. module: l10n_br_nfe
 #: model:ir.model.fields,field_description:l10n_br_nfe.field_res_company__nfce_qrcode_version
