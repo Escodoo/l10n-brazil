@@ -1,11 +1,16 @@
 # Copyright 2026 - TODAY Escodoo - Marcel Savegnago <marcel.savegnago@escodoo.com.br>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
+import base64
 from unittest import mock
 
 from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests.common import tagged
+
+from odoo.addons.l10n_br_account.wizards.document_import_wizard import (
+    normalize_doc_number,
+)
 
 from .common import AccountMoveBRCommon
 
@@ -393,3 +398,349 @@ class TestImportExistingBill(AccountMoveBRCommon):
             wizard.action_import_and_open_move()
         self.assertFalse(bill.imported_document)
         self.assertEqual(bill.document_key, key)
+
+    def _set_move_state(self, move, state):
+        self.env.cr.execute(
+            "UPDATE account_move SET state = %s WHERE id = %s",
+            (state, move.id),
+        )
+        move.invalidate_recordset()
+
+    def _class_method(self, model_name, module_suffix, method_name):
+        """Function defined on that module, even when another addon replaces it."""
+        for klass in type(self.env[model_name]).__mro__:
+            if klass.__module__.endswith(module_suffix):
+                return klass.__dict__[method_name]
+        raise AssertionError(method_name)
+
+    def _wizard_attachment(self, wizard, name, content, mimetype):
+        return self.env["ir.attachment"].create(
+            {
+                "name": name,
+                "datas": base64.b64encode(content),
+                "res_model": wizard._name,
+                "res_id": wizard.id,
+                "mimetype": mimetype,
+            }
+        )
+
+    def test_blank_identity_does_not_select_a_bill(self):
+        self.assertEqual(normalize_doc_number(None), "")
+        self.assertEqual(normalize_doc_number("   "), "")
+        self.assertEqual(normalize_doc_number("000"), "0")
+        if "l10n_latam.document.type" in self.env:
+            self._mirror_latam_document_type(self.document_type_55)
+
+        bare = self.env["l10n_br_fiscal.document.import.wizard"].create(
+            {"company_id": False}
+        )
+        self.assertFalse(bare._search_candidate_moves())
+        self.assertFalse(bare._search_closed_moves())
+        bare.document_key = self._key(11)
+        bare._find_existing_document()
+        self.assertFalse(bare.document_id)
+
+        bill = self._vendor_bill(number="900", serie="1")
+        wizard = self._wizard(bill, number="900", serie="1", key=False, target=False)
+        wizard.document_key = False
+        wizard.document_type_id = False
+        wizard._find_existing_document()
+        self.assertFalse(wizard.document_id)
+        self.assertIn(bill, wizard._search_candidate_moves())
+        wizard.document_number = False
+        self.assertFalse(wizard._is_strong_move_match(bill))
+
+        plain = self.env["res.partner"].create(
+            {
+                "name": "Supplier without tax id",
+                "country_id": self.env.ref("base.us").id,
+            }
+        )
+        wizard.issuer_partner_id = plain
+        self.assertIn(plain.id, wizard._issuer_partner_ids())
+        wizard.issuer_partner_id = self.partner_a
+        empty = self.env["res.partner"]
+        with mock.patch.object(type(empty), "search", return_value=empty):
+            self.assertIn(self.partner_a.id, wizard._issuer_partner_ids())
+
+        wizard.create_new_move = True
+        self.assertFalse(wizard._candidate_choice_required())
+        wizard.create_new_move = False
+        wizard.target_move_id = bill
+        self.assertFalse(wizard._candidate_choice_required())
+
+        outsider = self._vendor_bill(number="901", serie="1")
+        outsider.partner_id = self.partner_b
+        outsider.fiscal_document_id.partner_id = self.partner_b
+        wizard = self._wizard(bill, number="99999", serie="1", key=False)
+        wizard.target_move_id = outsider
+        wizard._prepare_import_candidates()
+        self.assertFalse(wizard.target_move_id)
+
+        wizard._release_shell_identity(self.env["l10n_br_fiscal.document"])
+        shell = bill.fiscal_document_id
+        wizard = self._wizard(bill, number="900", serie="8", key=self._key(12))
+        wizard._release_shell_identity(shell)
+        self.assertEqual(shell.document_number, "900")
+        kept_key = self._key(13)
+        shell.document_key = kept_key
+        wizard.document_number = "901"
+        wizard.document_key = kept_key
+        wizard._release_shell_identity(shell)
+        self.assertFalse(shell.document_key)
+        self.assertEqual(shell.document_number, "900")
+
+        parent_find = self._class_method(
+            "l10n_br_fiscal.document.import.wizard",
+            "l10n_br_fiscal.wizards.document_import_wizard",
+            "_find_existing_document",
+        )
+        shell.document_key = kept_key
+        wizard.document_id = False
+        parent_find(wizard)
+        self.assertEqual(wizard.document_id, shell)
+        link = self._class_method(
+            "l10n_br_fiscal.document.import.wizard",
+            "l10n_br_account.wizards.document_import_wizard",
+            "_link_purchase_order_lines",
+        )
+        self.assertEqual(link(wizard, bill, shell), bill)
+
+    def test_closed_bills_match_only_number_and_serie(self):
+        same = self._vendor_bill(number="910", serie="1")
+        other_number = self._vendor_bill(number="911", serie="1")
+        other_serie = self._vendor_bill(number="910", serie="9")
+        for move in (same, other_number, other_serie):
+            self._set_move_state(move, "posted")
+        wizard = self._wizard(same, number="910", serie="1", key=False, target=False)
+        wizard.document_key = False
+        found = wizard._search_closed_moves()
+        self.assertIn(same, found)
+        self.assertNotIn(other_number, found)
+        self.assertNotIn(other_serie, found)
+        wizard.document_type_id = False
+        self.assertIn(same, wizard._search_closed_moves())
+
+    def test_import_reuses_an_official_document(self):
+        bill = self._vendor_bill(number="950", serie="1")
+        key = self._key(50)
+        official = self._create_official(
+            self._wizard(bill, number="951", serie="1", key=key, target=False),
+            self._line_specs(bill),
+        )[1]
+        wizard = self._wizard(bill, number="950", serie="1", key=key)
+
+        def _create_edoc_from_file(self_wizard):
+            raise AssertionError(self_wizard.document_key)
+
+        with mock.patch.object(
+            type(wizard), "_create_edoc_from_file", _create_edoc_from_file
+        ):
+            wizard._import_onto_existing_move()
+        self.assertEqual(bill.fiscal_document_id, official)
+        self.assertTrue(bill.imported_document)
+
+        other = self._vendor_bill(number="952", serie="1")
+        other_key = self._key(51)
+        other_official = self._create_official(
+            self._wizard(other, number="953", serie="1", key=other_key, target=False),
+            self._line_specs(other),
+        )[1]
+        wizard = self._wizard(other, number="952", serie="1", key=other_key)
+        with mock.patch.object(
+            type(wizard), "_create_edoc_from_file", _create_edoc_from_file
+        ):
+            action = wizard.action_import_and_open_document()
+        self.assertEqual(action["res_model"], "l10n_br_fiscal.document")
+        self.assertEqual(action["res_id"], other_official.id)
+        self.assertEqual(other.fiscal_document_id, other_official)
+
+        missing = self._wizard(bill, number="950", serie="1", key=key, target=False)
+        with self.assertRaises(UserError):
+            missing._import_onto_existing_move()
+        self._set_move_state(other, "posted")
+        posted = self._wizard(other, number="952", serie="1", key=other_key)
+        with self.assertRaises(UserError):
+            posted._import_onto_existing_move()
+
+    def test_an_imported_draft_opens_without_a_second_bill(self):
+        key = self._key(40)
+        bill = self._vendor_bill(number="940", serie="1", key=key)
+        bill.imported_document = True
+        wizard = self._wizard(bill, number="940", serie="1", key=key, target=False)
+        self.assertEqual(wizard._draft_imported_move(), bill)
+
+        def _guard(self_wizard):
+            return None
+
+        with mock.patch.object(type(wizard), "_guard_import_confirmation", _guard):
+            action = wizard.action_import_and_open_move()
+        self.assertEqual(action["res_id"], bill.id)
+        self.assertEqual(
+            self.env["account.move"].search_count(
+                [("document_key", "=", key), ("move_type", "=", "in_invoice")]
+            ),
+            1,
+        )
+
+    def test_new_bill_stops_on_an_open_shell_after_the_guard(self):
+        key = self._key(60)
+        bill = self._vendor_bill(number="960", serie="1", key=key)
+        wizard = self._wizard(
+            bill, number="960", serie="1", key=key, target=False, create_new=True
+        )
+        wizard.document_key = False
+        wizard._raise_if_new_move_duplicates_shell()
+        wizard.document_key = key
+        self._set_move_state(bill, "cancel")
+        wizard._raise_if_new_move_duplicates_shell()
+        self._set_move_state(bill, "draft")
+
+        def _guard(self_wizard):
+            return None
+
+        with mock.patch.object(type(wizard), "_guard_import_confirmation", _guard):
+            with self.assertRaises(UserError) as blocked:
+                wizard.with_context(lang="en_US").action_import_and_open_move()
+        self.assertIn(key, str(blocked.exception))
+        self.assertFalse(bill.imported_document)
+
+    def test_a_cancelled_source_is_refused(self):
+        wizard = self.env["l10n_br_fiscal.document.import.wizard"].create(
+            {"company_id": self.company.id}
+        )
+        wizard._refuse_ineligible_source()
+        wizard.document_key = self._key(83)
+        original_get = type(wizard.env).get
+
+        def _hide_inbox(env, model_name, default=None):
+            if model_name == "l10n_br_fiscal_dfe.document":
+                return None
+            return original_get(env, model_name, default)
+
+        with mock.patch.object(type(wizard.env), "get", _hide_inbox):
+            wizard._check_imported_bill_allowed()
+            wizard._refuse_ineligible_source()
+        if self.env.get("l10n_br_fiscal_dfe.document") is None:
+            return
+
+        def _inbox(key, state):
+            return (
+                self.env["l10n_br_fiscal_dfe.document"]
+                .sudo()
+                .create(
+                    {
+                        "access_key": key,
+                        "company_id": self.company.id,
+                        "fiscal_type": "nfe",
+                        "document_state": state,
+                    }
+                )
+            )
+
+        allowed = self._key(84)
+        _inbox(allowed, "1")
+        wizard.document_key = allowed
+        wizard._check_imported_bill_allowed()
+        wizard._refuse_ineligible_source()
+        cancelled = self._key(85)
+        _inbox(cancelled, "3")
+        wizard.document_key = cancelled
+        with self.assertRaises(UserError) as blocked:
+            wizard.with_context(lang="en_US")._refuse_ineligible_source()
+        self.assertIn("cancelled", str(blocked.exception))
+        with self.assertRaises(UserError):
+            wizard._check_imported_bill_allowed()
+
+    def test_uploaded_files_follow_the_imported_bill(self):
+        bill = self._vendor_bill(number="970", serie="1")
+        bill.imported_document = True
+        wizard = self._wizard(bill, number="970", serie="1", key=self._key(70))
+        xml_file = self._wizard_attachment(
+            wizard, "bill.xml", b"<nfe/>", "application/xml"
+        )
+        wizard.first_imported_move_id = bill.id
+        action = wizard._finish_move_import(bill.id)
+        self.assertEqual(xml_file.res_model, "account.move")
+        self.assertEqual(xml_file.res_id, bill.id)
+        self.assertIn(bill.id, action["res_ids"])
+
+        batch = self._wizard(bill, number="970", serie="1", key=self._key(71))
+        self._wizard_attachment(batch, "one.xml", b"<nfe/>", "application/xml")
+        self._wizard_attachment(batch, "two.xml", b"<nfe/>", "text/xml")
+
+        def _importer(self_wizard, attachments, move_id=None):
+            return {"res_model": "account.move", "res_id": move_id}
+
+        with mock.patch.object(type(batch), "_get_importer_action", _importer):
+            action = batch._finish_move_import(bill.id)
+        self.assertEqual(action["res_id"], bill.id)
+
+        notes = self._wizard_attachment(batch, "notes.txt", b"skip", "text/plain")
+        xml_file = self._wizard_attachment(
+            batch, "next.xml", b"<nfe/>", "application/xml"
+        )
+
+        def _onchange_file(self_wizard):
+            return None
+
+        with mock.patch.object(type(batch), "_onchange_file", _onchange_file):
+            action = batch._get_importer_action(xml_file | notes, move_id=bill.id)
+        self.assertEqual(action["res_model"], "l10n_br_fiscal.document.import.wizard")
+        with self.assertRaises(UserError):
+            batch._get_importer_action(notes)
+
+    def test_button_import_rejects_a_document_that_does_not_match(self):
+        mismatched = self._vendor_bill(number="981", serie="1")
+        mismatched.fiscal_document_id.partner_id = self.partner_b
+        with self.assertRaises(UserError) as blocked:
+            mismatched.with_context(lang="en_US").button_import_fiscal_document()
+        self.assertIn("Partner mismatch", str(blocked.exception))
+
+        operation = self._vendor_bill(number="982", serie="1")
+        operation.fiscal_document_id.fiscal_operation_id = self.env.ref(
+            "l10n_br_fiscal.fo_venda"
+        )
+        with self.assertRaises(UserError) as blocked:
+            operation.with_context(lang="en_US").button_import_fiscal_document()
+        self.assertIn("Fiscal Operation Type mismatch", str(blocked.exception))
+
+        company = self._vendor_bill(number="983", serie="1")
+        other = self._create_company(
+            name="Import mismatch company",
+            country_id=self.env.ref("base.br").id,
+            currency_id=self.env.ref("base.BRL").id,
+        )
+        self.env["account.chart.template"].load_fiscal_taxes(companies=[other])
+        self.env.cr.execute(
+            "UPDATE l10n_br_fiscal_document SET company_id = %s WHERE id = %s",
+            (other.id, company.fiscal_document_id.id),
+        )
+        company.fiscal_document_id.invalidate_recordset()
+        with self.assertRaises(UserError) as blocked:
+            company.with_context(lang="en_US").button_import_fiscal_document()
+        self.assertIn("Company mismatch", str(blocked.exception))
+
+        posted = self._vendor_bill(number="984", serie="1")
+        self._set_move_state(posted, "posted")
+        with self.assertRaises(UserError) as blocked:
+            posted.with_context(lang="en_US").button_import_fiscal_document()
+        self.assertIn("non draft", str(blocked.exception))
+
+        applied = self._vendor_bill(number="985", serie="1")
+        key = self._key(86)
+        self._apply(
+            self._wizard(applied, number="985", serie="1", key=key),
+            self._line_specs(applied),
+        )
+        with self.assertRaises(UserError) as blocked:
+            applied.with_context(lang="en_US")._apply_imported_fiscal_document(
+                applied.fiscal_document_id
+            )
+        self.assertIn("already applied", str(blocked.exception))
+        self._set_move_state(applied, "posted")
+        with self.assertRaises(UserError) as blocked:
+            applied.with_context(lang="en_US")._apply_imported_fiscal_document(
+                applied.fiscal_document_id
+            )
+        self.assertIn("non draft", str(blocked.exception))
