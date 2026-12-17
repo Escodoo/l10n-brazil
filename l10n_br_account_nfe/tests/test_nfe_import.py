@@ -322,19 +322,26 @@ class NFeImportTest(TransactionCase):
             ]
         )
         if "l10n_latam_use_documents" in purchase_journals._fields:
-            journal = self.env["account.journal"].create(
-                {
-                    "name": "NF-e Import Purchases",
-                    "code": "NFEB",
-                    "type": "purchase",
-                    "company_id": self.env.company.id,
-                    "l10n_latam_use_documents": True,
-                }
+            company = self.company
+            # Other test classes may leave another active company. Create the
+            # journal without the onchange resetting its company or document flag.
+            journal = (
+                self.env["account.journal"]
+                .with_context(default_company_id=company.id)
+                .create(
+                    {
+                        "name": "NF-e Import Purchases",
+                        "code": "NFEB",
+                        "type": "purchase",
+                        "company_id": company.id,
+                        "l10n_latam_use_documents": True,
+                    }
+                )
             )
             document_type = self.env.ref("l10n_br_fiscal.document_55")
-            country = self.env.company.country_id
+            country = company.country_id
             if country.code != "BR":
-                country = self.env.company.account_fiscal_country_id
+                country = company.account_fiscal_country_id
             if not self.env["l10n_latam.document.type"].search_count(
                 [("code", "=", document_type.code), ("country_id", "=", country.id)]
             ):
@@ -348,7 +355,10 @@ class NFeImportTest(TransactionCase):
                     }
                 )
         bill_form = Form(
-            self.env["account.move"].with_context(default_move_type="in_invoice")
+            self.env["account.move"].with_context(
+                default_move_type="in_invoice",
+                default_company_id=company.id,
+            )
         )
         if journal:
             bill_form.journal_id = journal
@@ -358,14 +368,14 @@ class NFeImportTest(TransactionCase):
         bill_form.fiscal_operation_id = self.env.ref("l10n_br_fiscal.fo_compras")
         bill_form.document_number = probe.document_number
         bill_form.document_serie = probe.document_serie
+        if journal:
+            # Fiscal onchanges can restore the company's default journal.
+            bill_form.journal_id = journal
         if (
             "l10n_latam.document.type" in self.env
             and bill_form.l10n_latam_use_documents
             and not bill_form.l10n_latam_document_type_id
         ):
-            country = self.env.company.country_id
-            if country.code != "BR":
-                country = self.env.company.account_fiscal_country_id
             bill_form.l10n_latam_document_type_id = self.env[
                 "l10n_latam.document.type"
             ].search([("code", "=", "55"), ("country_id", "=", country.id)], limit=1)
