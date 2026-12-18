@@ -11,3 +11,7 @@ distribuição) para depuração.
 O botão **Importar** só segue quando o documento está autorizado e ainda
 sem fatura de fornecedor. Cancelado ou denegado na origem, já lançado ou
 já vinculado a uma fatura fica bloqueado, e o motivo aparece no documento.
+
+A pesquisa da caixa filtra a utilização: **Available** (disponível) e
+**Posted** (escriturado). Com compras instalado, **Linked** (vinculado)
+entra entre os dois.
