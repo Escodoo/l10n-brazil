@@ -49,10 +49,25 @@ class DfePurchaseWizard(models.TransientModel):
         string="Lines",
     )
     warning = fields.Char(compute="_compute_warning")
+    replace_order_lines = fields.Boolean(compute="_compute_replace_order_lines")
+
+    @api.depends(
+        "line_ids.product_id",
+        "line_ids.purchase_line_id",
+        "purchase_order_id",
+        "purchase_order_id.order_line",
+    )
+    def _compute_replace_order_lines(self):
+        for wizard in self:
+            wizard.replace_order_lines = bool(
+                wizard.purchase_order_id.order_line
+                and not wizard._matched_purchase_lines()
+            )
 
     @api.depends(
         "line_ids.product_id",
         "line_ids.name",
+        "line_ids.purchase_line_id",
         "partner_id",
         "purchase_order_id",
         "purchase_order_id.order_line",
@@ -68,6 +83,10 @@ class DfePurchaseWizard(models.TransientModel):
                 wizard.warning = _("Map a product for: %(names)s") % {
                     "names": ", ".join(missing.mapped("name"))
                 }
+            elif wizard._matched_purchase_lines():
+                wizard.warning = _(
+                    "Confirming updates the current purchase order lines."
+                )
             elif wizard.purchase_order_id.order_line:
                 wizard.warning = _(
                     "Confirming replaces the current purchase order lines."
@@ -221,6 +240,7 @@ class DfePurchaseWizard(models.TransientModel):
         preview = self.line_ids[0]
         preview.product_id = order_line.product_id
         preview.uom_id = order_line.product_uom or order_line.product_id.uom_po_id
+        preview.purchase_line_id = order_line
 
     def _apply_service_allocation(self, order):
         """Preview the order service lines when they add up to the XML service.
@@ -260,6 +280,7 @@ class DfePurchaseWizard(models.TransientModel):
                         order_line.product_uom or order_line.product_id.uom_po_id
                     ).id,
                     "price_unit": order_line.price_subtotal / quantity,
+                    "purchase_line_id": order_line.id,
                 }
             )
 
@@ -303,7 +324,11 @@ class DfePurchaseWizard(models.TransientModel):
             )
 
     def _fill_purchase_order(self):
-        """Write the preview onto the draft order and leave the bill uncreated."""
+        """Write the preview onto the draft order and leave the bill uncreated.
+
+        Matched lines are updated in place. Otherwise the current lines
+        are replaced by the preview.
+        """
         self.ensure_one()
         order = self.purchase_order_id
         document = self.dfe_document_id
@@ -317,6 +342,94 @@ class DfePurchaseWizard(models.TransientModel):
         if reason and order.dfe_document_id != document:
             raise UserError(reason)
         self._check_preview_ready()
+        matched = self._matched_purchase_lines()
+        if matched:
+            self._update_matched_purchase_lines(order, document, matched)
+        else:
+            self._replace_purchase_lines(order, document)
+        order._stamp_dfe_item_refs(document)
+        return document._action_open_purchase_orders(order)
+
+    def _product_order_lines(self, order):
+        return order.order_line.filtered(
+            lambda line: not line.display_type and line.product_id
+        ).sorted(key=lambda line: (line.sequence, line.id))
+
+    def _matched_purchase_lines(self):
+        """Purchase lines that the preview can update in place.
+
+        One product line on each side is a match. Several lines match
+        only when the preview still points at every product line of
+        this order, as the service allocation does.
+        """
+        self.ensure_one()
+        order = self.purchase_order_id
+        if not order:
+            return self.env["purchase.order.line"]
+        order_lines = self._product_order_lines(order)
+        preview = self.line_ids
+        if len(order_lines) == 1 and len(preview) == 1:
+            return order_lines
+        stamped = preview.mapped("purchase_line_id")
+        if (
+            preview
+            and len(preview) == len(order_lines)
+            and len(stamped) == len(preview)
+            and set(stamped.ids) == set(order_lines.ids)
+        ):
+            return stamped
+        return self.env["purchase.order.line"]
+
+    def _write_preview_on_purchase_line(
+        self, order_line, wizard_line, taxes, ordered_on
+    ):
+        """Write the preview onto an existing line and keep its own data."""
+        analytic = order_line.analytic_distribution
+        discount = order_line.discount
+        order_line.write(self._purchase_line_values(wizard_line, ordered_on))
+        order_line.write(
+            {
+                "price_unit": wizard_line.price_unit,
+                "name": wizard_line.name,
+            }
+        )
+        order_line._apply_dfe_fiscal_taxes(taxes)
+        restore = {}
+        if analytic:
+            restore["analytic_distribution"] = analytic
+        if discount:
+            restore["discount"] = discount
+        if restore:
+            order_line.write(restore)
+
+    def _update_matched_purchase_lines(self, order, document, matched):
+        """Update the matched draft lines and leave the other line data."""
+        ordered_on = document.document_emission_date or fields.Datetime.now()
+        order.write(
+            {
+                "fiscal_operation_id": self.fiscal_operation_id.id,
+                "dfe_document_id": document.id,
+                "partner_ref": document.document_number or document.access_key,
+                "origin": document.access_key,
+            }
+        )
+        preview = self.line_ids
+        pairs = (
+            list(zip(preview, matched, strict=True))
+            if len(matched) == 1
+            else [(line, line.purchase_line_id) for line in preview]
+        )
+        for (wizard_line, order_line), taxes in zip(
+            pairs,
+            self._purchase_line_taxes(),
+            strict=True,
+        ):
+            self._write_preview_on_purchase_line(
+                order_line, wizard_line, taxes, ordered_on
+            )
+
+    def _replace_purchase_lines(self, order, document):
+        """Replace every draft line with the preview."""
         order.order_line.unlink()
         order.write(
             {
@@ -348,8 +461,6 @@ class DfePurchaseWizard(models.TransientModel):
                 }
             )
             order_line._apply_dfe_fiscal_taxes(taxes)
-        order._stamp_dfe_item_refs(document)
-        return document._action_open_purchase_orders(order)
 
     def _create_purchase_order(self):
         self.ensure_one()
@@ -470,6 +581,11 @@ class DfePurchaseWizardLine(models.TransientModel):
     quantity = fields.Float(digits="Product Unit of Measure", default=1.0)
     uom_id = fields.Many2one(comodel_name="uom.uom", string="Unit of Measure")
     price_unit = fields.Monetary()
+    purchase_line_id = fields.Many2one(
+        comodel_name="purchase.order.line",
+        string="Purchase Order Line",
+        readonly=True,
+    )
 
     @api.onchange("product_id")
     def _onchange_product_id(self):

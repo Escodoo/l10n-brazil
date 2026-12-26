@@ -22,6 +22,7 @@
                     <group>
                         <field name="company_id" groups="base.group_multi_company" />
                         <field name="currency_id" invisible="1" />
+                        <field name="replace_order_lines" invisible="1" />
                         <field name="amount_total" />
                     </group>
                 </group>
@@ -35,6 +36,7 @@
                         <field name="quantity" />
                         <field name="uom_id" />
                         <field name="currency_id" column_invisible="1" />
+                        <field name="purchase_line_id" column_invisible="1" />
                         <field name="price_unit" />
                     </list>
                 </field>
@@ -51,7 +53,15 @@
                         string="Fill Purchase Order"
                         type="object"
                         class="btn-primary"
-                        invisible="not purchase_order_id"
+                        invisible="not purchase_order_id or replace_order_lines"
+                    />
+                    <button
+                        name="action_confirm"
+                        string="Fill Purchase Order"
+                        type="object"
+                        class="btn-primary"
+                        invisible="not replace_order_lines"
+                        confirm="This replaces the current purchase order lines. Continue?"
                     />
                     <button string="Cancel" special="cancel" />
                 </footer>

@@ -424,9 +424,13 @@ DF-e</strong> abre a lista.</p>
 comprador lançou, e a fatura não é criada. O <tt class="docutils literal">xPed</tt> não é exigido
 nesse clique. <strong>Fill from DF-e</strong> abre a prévia e, na confirmação, grava
 fornecedor, linhas, quantidade, preço e impostos no rascunho, sem criar
-fatura. Se o rascunho já tiver linhas, a prévia avisa que a confirmação
-as substitui. Quando a nota tem um único serviço e as linhas de serviço
-do rascunho somam o valor da nota, a prévia mantém essas linhas, com a
+fatura. Se o rascunho já tiver linhas, a prévia avisa. Quando cada linha
+da prévia corresponde a uma linha do pedido, a confirmação atualiza
+essas linhas e mantém o que já estava nelas, como a distribuição
+analítica e o desconto. Quando as linhas não casam, a confirmação
+substitui as linhas do rascunho e pede uma confirmação antes de
+apagá-las. Quando a nota tem um único serviço e as linhas de serviço do
+rascunho somam o valor da nota, a prévia mantém essas linhas, com a
 quantidade do pedido e o preço unitário que preserva o total de cada
 linha. Cada linha gerada ou preenchida pela DF-e guarda o pedido e o
 item da nota. Se o XML já trouxe <tt class="docutils literal">xPed</tt> e <tt class="docutils literal">nItemPed</tt>, esses valores

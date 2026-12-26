@@ -109,6 +109,12 @@ msgid "Confirming replaces the current purchase order lines."
 msgstr ""
 
 #. module: l10n_br_purchase_dfe
+#. odoo-python
+#: code:addons/l10n_br_purchase_dfe/wizards/purchase_wizard.py:0
+msgid "Confirming updates the current purchase order lines."
+msgstr ""
+
+#. module: l10n_br_purchase_dfe
 #: model_terms:ir.ui.view,arch_db:l10n_br_purchase_dfe.dfe_purchase_wizard_form
 msgid "Create Purchase Order"
 msgstr ""
@@ -253,6 +259,11 @@ msgstr ""
 #: code:addons/l10n_br_purchase_dfe/models/purchase_order.py:0
 #: model_terms:ir.ui.view,arch_db:l10n_br_purchase_dfe.dfe_purchase_wizard_form
 msgid "Fill Purchase Order"
+msgstr ""
+
+#. module: l10n_br_purchase_dfe
+#: model_terms:ir.ui.view,arch_db:l10n_br_purchase_dfe.dfe_purchase_wizard_form
+msgid "This replaces the current purchase order lines. Continue?"
 msgstr ""
 
 #. module: l10n_br_purchase_dfe

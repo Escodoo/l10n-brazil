@@ -1029,13 +1029,15 @@ class TestDfePurchaseOrder(TransactionCase):
                 ],
             }
         )
+        line = order.order_line
         self.assertIn(
-            "replaces",
+            "updates",
             wizard.with_context(lang="en_US").warning,
         )
         action = wizard.action_confirm()
         self.assertEqual(action["res_id"], order.id)
         self.assertEqual(order.dfe_document_id, document)
+        self.assertEqual(order.order_line, line)
         self.assertEqual(len(order.order_line), 1)
         self.assertEqual(order.order_line.name, "XML fill")
         self.assertEqual(order.order_line.product_qty, 3.0)
@@ -1087,7 +1089,54 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertEqual(wizard.line_ids.name, "Consulting")
         self.assertEqual(wizard.line_ids.quantity, 1.0)
         self.assertAlmostEqual(wizard.line_ids.price_unit, 20.0)
-        self.assertIn("replaces", wizard.with_context(lang="en_US").warning)
+        self.assertIn("updates", wizard.with_context(lang="en_US").warning)
+        self.assertFalse(wizard.replace_order_lines)
+
+    def _analytic_account(self, name):
+        plan = self.env["account.analytic.plan"].create({"name": name})
+        return self.env["account.analytic.account"].create(
+            {
+                "name": name,
+                "plan_id": plan.id,
+                "company_id": self.company.id,
+            }
+        )
+
+    @mute_logger("odoo.addons.l10n_br_fiscal.wizards.document_import_wizard")
+    def test_fill_updates_the_unique_line_and_keeps_analytic(self):
+        import_wizard = self.env["l10n_br_fiscal.document.import.wizard"]
+        if not hasattr(import_wizard, "_nfse_tax_vals"):
+            self.skipTest("national NFS-e import is not installed")
+        if "nfse_import_product_id" in self.company._fields:
+            self.company.nfse_import_product_id = False
+        service = self.env["product.product"].create(
+            {
+                "name": "Analytic repair",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        document = self._inbox(
+            "3" * 50,
+            self.partner,
+            "91011",
+            content=_service_nfse_xml("3" * 50),
+        )
+        order = self._purchase_order(self.partner, [self._purchase_line(service)])
+        line = order.order_line
+        analytic = self._analytic_account("Fill unique")
+        line.analytic_distribution = {str(analytic.id): 100}
+        line.discount = 10.0
+        action = order.action_fill_dfe(document)
+        wizard = self.env["l10n_br_fiscal_dfe.purchase.wizard"].browse(action["res_id"])
+        wizard.action_confirm()
+        self.assertEqual(order.order_line, line)
+        self.assertEqual(line.product_id, service)
+        self.assertEqual(line.name, "Consulting")
+        self.assertEqual(line.product_qty, 1.0)
+        self.assertAlmostEqual(line.price_unit, 20.0)
+        self.assertEqual(line.analytic_distribution, {str(analytic.id): 100})
+        self.assertEqual(line.discount, 10.0)
 
     @mute_logger("odoo.addons.l10n_br_fiscal.wizards.document_import_wizard")
     def test_fill_preview_does_not_guess_among_several_order_lines(self):
@@ -1125,6 +1174,48 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertFalse(wizard.line_ids.product_id)
         self.assertEqual(wizard.line_ids.name, "Consulting")
         self.assertEqual(wizard.line_ids.quantity, 1.0)
+
+    @mute_logger("odoo.addons.l10n_br_fiscal.wizards.document_import_wizard")
+    def test_fill_replaces_lines_when_the_preview_does_not_match(self):
+        import_wizard = self.env["l10n_br_fiscal.document.import.wizard"]
+        if not hasattr(import_wizard, "_nfse_tax_vals"):
+            self.skipTest("national NFS-e import is not installed")
+        if "nfse_import_product_id" in self.company._fields:
+            self.company.nfse_import_product_id = False
+        first = self.env["product.product"].create(
+            {
+                "name": "Unmatched development",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        second = self.env["product.product"].create(
+            {
+                "name": "Unmatched training",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        document = self._inbox(
+            "2" * 50,
+            self.partner,
+            "91012",
+            content=_service_nfse_xml("2" * 50),
+        )
+        order = self._purchase_order(
+            self.partner,
+            [self._purchase_line(first), self._purchase_line(second)],
+        )
+        previous = order.order_line
+        action = order.action_fill_dfe(document)
+        wizard = self.env["l10n_br_fiscal_dfe.purchase.wizard"].browse(action["res_id"])
+        wizard.line_ids.product_id = first
+        self.assertTrue(wizard.replace_order_lines)
+        wizard.action_confirm()
+        self.assertFalse(previous.exists())
+        self.assertEqual(len(order.order_line), 1)
+        self.assertEqual(order.order_line.product_id, first)
+        self.assertAlmostEqual(order.order_line.price_unit, 20.0)
 
     @mute_logger("odoo.addons.l10n_br_fiscal.wizards.document_import_wizard")
     def test_fill_preview_keeps_matching_service_lines_and_quantities(self):
@@ -1168,15 +1259,65 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertEqual(lines[0].price_unit, 8.0)
         self.assertEqual(lines[1].quantity, 1.0)
         self.assertEqual(lines[1].price_unit, 4.0)
-        wizard.action_confirm()
         order_lines = order.order_line.sorted(key=lambda line: (line.sequence, line.id))
-        self.assertEqual(len(order_lines), 2)
-        self.assertEqual(order_lines.mapped("product_id"), development | training)
-        self.assertEqual(order_lines[0].product_qty, 2.0)
-        self.assertEqual(order_lines[0].price_unit, 8.0)
-        self.assertEqual(order_lines[1].product_qty, 1.0)
-        self.assertEqual(order_lines[1].price_unit, 4.0)
+        self.assertIn("updates", wizard.with_context(lang="en_US").warning)
+        wizard.action_confirm()
+        kept_lines = order.order_line.sorted(key=lambda line: (line.sequence, line.id))
+        self.assertEqual(kept_lines, order_lines)
+        self.assertEqual(len(kept_lines), 2)
+        self.assertEqual(kept_lines.mapped("product_id"), development | training)
+        self.assertEqual(kept_lines[0].product_qty, 2.0)
+        self.assertEqual(kept_lines[0].price_unit, 8.0)
+        self.assertEqual(kept_lines[1].product_qty, 1.0)
+        self.assertEqual(kept_lines[1].price_unit, 4.0)
         self.assertFalse(order.invoice_ids)
+
+    @mute_logger("odoo.addons.l10n_br_fiscal.wizards.document_import_wizard")
+    def test_fill_updates_allocated_lines_and_keeps_analytic(self):
+        import_wizard = self.env["l10n_br_fiscal.document.import.wizard"]
+        if not hasattr(import_wizard, "_nfse_tax_vals"):
+            self.skipTest("national NFS-e import is not installed")
+        if "nfse_import_product_id" in self.company._fields:
+            self.company.nfse_import_product_id = False
+        development = self.env["product.product"].create(
+            {
+                "name": "Analytic development",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        training = self.env["product.product"].create(
+            {
+                "name": "Analytic training",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        document = self._inbox(
+            "1" * 50,
+            self.partner,
+            "91013",
+            content=_service_nfse_xml("1" * 50),
+        )
+        development_line = self._purchase_line(development, price=8.0)
+        development_line["product_qty"] = 2.0
+        order = self._purchase_order(
+            self.partner,
+            [development_line, self._purchase_line(training, price=4.0)],
+        )
+        lines = order.order_line.sorted(key=lambda line: (line.sequence, line.id))
+        first_analytic = self._analytic_account("Fill development")
+        second_analytic = self._analytic_account("Fill training")
+        lines[0].analytic_distribution = {str(first_analytic.id): 100}
+        lines[1].analytic_distribution = {str(second_analytic.id): 100}
+        action = order.action_fill_dfe(document)
+        wizard = self.env["l10n_br_fiscal_dfe.purchase.wizard"].browse(action["res_id"])
+        wizard.action_confirm()
+        kept = order.order_line.sorted(key=lambda line: (line.sequence, line.id))
+        self.assertEqual(kept, lines)
+        self.assertEqual(kept[0].analytic_distribution, {str(first_analytic.id): 100})
+        self.assertEqual(kept[1].analytic_distribution, {str(second_analytic.id): 100})
+        self.assertEqual(kept.mapped("product_id"), development | training)
 
     def test_import_splits_one_service_across_matching_order_lines(self):
         supplier = self._supplier()
@@ -2187,6 +2328,14 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertIn("action_link_preselected_dfe", form["arch"])
         self.assertIn("action_fill_preselected_dfe", form["arch"])
         self.assertIn("dfe_preselected_serie", form["arch"])
+        wizard_form = self.env["l10n_br_fiscal_dfe.purchase.wizard"].get_view(
+            view_type="form"
+        )
+        self.assertIn("replace_order_lines", wizard_form["arch"])
+        self.assertIn(
+            "This replaces the current purchase order lines. Continue?",
+            wizard_form["arch"],
+        )
 
     def test_a_rejected_manifestation_blocks_the_purchase_order(self):
         supplier = self._supplier()
