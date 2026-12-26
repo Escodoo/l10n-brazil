@@ -18,24 +18,61 @@ lançada não gera pedido.
 
 No pedido de compra ainda sem fatura, uma faixa abaixo do status
 mostra as NF-e e NFS-e elegíveis daquele fornecedor. Com um único
-documento, a faixa traz tipo, série, número, data, valor, **PDF** e
-**Import DF-e**. Com vários, a faixa informa a quantidade e **Choose
-DF-e** abre a lista.
+documento, a faixa traz tipo, série, número, data, valor, **PDF**,
+**Link DF-e** e, no rascunho, **Fill from DF-e**. **Import DF-e**
+aparece depois de confirmar o pedido. Com vários, a faixa informa a
+quantidade e **Choose DF-e** abre a lista. **PDF** abre o DANFE ou o
+DANFSE em outra aba. Quando o pedido já está vinculado e ainda não
+tem fatura, **Unlink DF-e** solta a nota e mantém as linhas. O
+documento vinculado aparece no pedido pelo tipo, o número e a chave,
+sem abrir o formulário da caixa.
+
+**Link DF-e** só grava a nota no pedido. As linhas permanecem como o
+comprador lançou, e a fatura não é criada. O `xPed` não é exigido
+nesse clique. **Fill from DF-e** abre a prévia e, na confirmação,
+grava fornecedor, linhas, quantidade, preço e impostos no rascunho,
+sem criar fatura. Se o rascunho já tiver linhas, a prévia avisa. Quando
+cada linha da prévia corresponde a uma linha do pedido, a confirmação
+atualiza essas linhas e mantém o que já estava nelas, como o produto,
+a distribuição analítica e o desconto. Quando as linhas não casam, a
+confirmação substitui as linhas do rascunho e pede uma confirmação
+antes de apagá-las. Quando a nota tem um único
+serviço e as linhas de serviço do rascunho somam o valor da nota, a
+prévia mantém essas linhas, com a quantidade do pedido e o preço
+unitário que preserva o total de cada linha. Cada linha gerada ou
+preenchida pela DF-e guarda o pedido e o item da nota. Se o XML já
+trouxe `xPed` e `nItemPed`, esses valores permanecem.
 
 O botão **DF-e**, ao lado das faturas, abre a lista completa.
 Bloqueadas aparecem com o motivo e sem o botão de importar. Abrir a
 lista não grava nada. Cada linha mostra a série e tem **PDF**, que
-gera o DANFE ou o DANFSE a partir do XML completo, e **Import DF-e**.
+gera o DANFE ou o DANFSE a partir do XML completo, **Link DF-e**,
+**Fill from DF-e** no rascunho e **Import DF-e** no pedido confirmado.
+Quando o pedido já está vinculado a uma nota, **Import DF-e** fica só
+nessa nota. As outras do mesmo fornecedor continuam na lista, com o
+motivo, e o PDF segue disponível. Se o valor da nota diferir do total
+do pedido, a coluna **Reason** avisa, sem bloquear o vínculo nem a
+importação. Depois de **Import DF-e**, o pedido informa a fatura em
+rascunho.
 Pedido cancelado ou já faturado esconde a faixa e o botão. Em rascunho
 ou enviado a faixa continua visível, sem o botão de importar.
-**Import DF-e** aparece depois de confirmar o pedido.
 
 A fatura nasce do XML, ou reaproveita o rascunho já importado, e liga
-a linha do pedido quando o alvo é único: `xPed` e `nItemPed`, ou um
-único produto dos dois lados. Uma NFS-e sem produto usa o produto e a
-unidade dessa única linha do pedido, e mantém o preço do XML. Valor
-parecido não casa. Linha sem par fica sem vínculo, e o pedido avisa as
-linhas que sobraram.
+a linha do pedido quando o alvo é único: `xPed` e `nItemPed`, a marca
+gravada na linha gerada pela DF-e, ou uma única linha dos dois lados.
+Nesse caso a fatura usa o produto da linha do pedido, inclusive quando
+a NFS-e já tinha recebido o produto padrão da empresa. O preço e a
+descrição do XML permanecem. Duas linhas no pedido, sem essa marca,
+não escolhem o produto. Valor parecido não casa. Linha sem par fica
+sem vínculo, e o pedido avisa as linhas que sobraram.
+
+Quando a nota tem um único serviço e o pedido tem várias linhas de
+serviço cujos valores somam o valor da nota, a fatura ganha uma linha
+para cada linha do pedido. Cada linha usa o produto e a quantidade do
+pedido, e o preço unitário preserva o total da linha. A linha fica
+ligada ao pedido e lança na conta de despesa do produto. Os impostos da nota são rateados na mesma proporção. Se a
+soma não fecha, a fatura continua com a linha única do XML. Mercadoria
+não é rateada dessa forma.
 
 Um segundo clique reabre o mesmo pedido. Cancelar o pedido devolve a
 utilização para **Available**.
