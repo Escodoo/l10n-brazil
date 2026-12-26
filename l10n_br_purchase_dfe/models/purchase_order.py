@@ -591,11 +591,14 @@ class PurchaseOrder(models.Model):
         service on several purchase lines so each expense account
         receives its share. The split runs only when every open
         purchase line is a service and those line amounts add up to
-        the XML line. A different total stays one bill line. Goods
-        are not split this way. Each bill line keeps its own fiscal
-        line, because the bill line reads quantity, price and taxes
-        from that fiscal line. The stored tax amounts follow the
-        same share, and the last line takes the remainder.
+        the XML line. A line already billed on this same draft stays
+        in the split, because the import can attach the single XML
+        line to the first purchase line before the allocation runs.
+        A different total stays one bill line. Goods are not split
+        this way. Each bill line keeps its own fiscal line, because
+        the bill line reads quantity, price and taxes from that
+        fiscal line. The stored tax amounts follow the same share,
+        and the last line takes the remainder.
         """
         self.ensure_one()
         if not move or move.state != "draft":
@@ -608,9 +611,10 @@ class PurchaseOrder(models.Model):
         )
         if len(invoice_lines) != 1:
             return
-        purchase_lines = self.order_line.filtered(self._open_product_line).sorted(
-            key=lambda line: (line.sequence, line.id)
-        )
+        billed_here = invoice_lines.purchase_line_id
+        purchase_lines = self.order_line.filtered(
+            lambda line: self._dfe_allocation_line(line, billed_here)
+        ).sorted(key=lambda line: (line.sequence, line.id))
         if len(purchase_lines) < 2:
             return
         if any(line.product_id.type != "service" for line in purchase_lines):
@@ -810,7 +814,9 @@ class PurchaseOrder(models.Model):
 
         The XML pair stays when the note already cites an order. The stored
         mark is used only for the DF-e linked to this order, and only when
-        one purchase line still holds that item.
+        one purchase line still holds that item. A single NFS-e line is
+        not given item 1 when the order still has several product lines:
+        that mark would bill the first line and leave the allocation out.
         """
         self.ensure_one()
         fiscal_lines = fiscal_document.fiscal_line_ids if fiscal_document else False
@@ -824,6 +830,8 @@ class PurchaseOrder(models.Model):
         if fiscal_key and document_key and fiscal_key != document_key:
             return
         lines = self.order_line.filtered(lambda line: not line.display_type)
+        if len(fiscal_lines) != len(lines):
+            return
         for position, fiscal_line in enumerate(
             fiscal_document.fiscal_line_ids, start=1
         ):
@@ -978,6 +986,12 @@ class PurchaseOrder(models.Model):
         if line.qty_invoiced and line.qty_to_invoice <= 0:
             return False
         return True
+
+    def _dfe_allocation_line(self, line, billed_here):
+        """Open service line, or a line already billed on this draft."""
+        if line.display_type or not line.product_id:
+            return False
+        return self._open_product_line(line) or line in billed_here
 
     def _dfe_source_cancel_alert_user(self):
         """Buyer who should treat the cancelled linked document."""

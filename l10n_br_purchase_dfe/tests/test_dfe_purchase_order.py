@@ -1473,6 +1473,87 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertEqual(bill_lines[1].quantity, 1.0)
         self.assertEqual(bill_lines[1].price_unit, 4.0)
 
+    @mute_logger("odoo.addons.l10n_br_fiscal.wizards.document_import_wizard")
+    def test_import_after_fill_splits_qty_one_service_lines(self):
+        import_wizard = self.env["l10n_br_fiscal.document.import.wizard"]
+        if not hasattr(import_wizard, "_nfse_tax_vals"):
+            self.skipTest("national NFS-e import is not installed")
+        issuer = self.env["res.partner"].search(
+            [("cnpj_cpf_stripped", "=", ISSUER_CNPJ)],
+            limit=1,
+        )
+        if not issuer:
+            issuer = self.env["res.partner"].create(
+                {
+                    "name": "NFS-e issuer",
+                    "vat": "31.282.204/0001-96",
+                    "country_id": self.env.ref("base.br").id,
+                    "is_company": True,
+                }
+            )
+        default_service = self.env["product.product"].create(
+            {
+                "name": "Company default service qty one",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        if "nfse_import_product_id" in self.company._fields:
+            self.company.nfse_import_product_id = default_service
+        development = self.env["product.product"].create(
+            {
+                "name": "Development qty one",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        training = self.env["product.product"].create(
+            {
+                "name": "Training qty one",
+                "type": "service",
+                "purchase_ok": True,
+            }
+        )
+        document = self._inbox(
+            "3" * 50,
+            issuer,
+            "91011",
+            content=_service_nfse_xml("3" * 50),
+        )
+        order = self._purchase_order(
+            issuer,
+            [
+                self._purchase_line(development, price=16.0),
+                self._purchase_line(training, price=4.0),
+            ],
+        )
+        order.button_confirm()
+        order.button_cancel()
+        order.button_draft()
+        order.action_link_dfe(document)
+        action = order.action_fill_dfe(document)
+        wizard = self.env["l10n_br_fiscal_dfe.purchase.wizard"].browse(action["res_id"])
+        wizard.action_confirm()
+        order.button_confirm()
+        order.action_import_dfe_bill(document)
+        bill = order.invoice_ids.filtered(lambda move: move.state == "draft")
+        bill_lines = bill.invoice_line_ids.filtered(
+            lambda line: line.display_type not in ("line_section", "line_note")
+        ).sorted(key=lambda line: line.purchase_line_id.id)
+        fiscal_lines = bill.fiscal_document_id.fiscal_line_ids.sorted(
+            key=lambda line: line.partner_order_line or ""
+        )
+        self.assertEqual(len(bill_lines), 2)
+        self.assertEqual(bill_lines.mapped("product_id"), development | training)
+        self.assertEqual(bill_lines.mapped("purchase_line_id"), order.order_line)
+        self.assertEqual(fiscal_lines.mapped("partner_order"), [order.name, order.name])
+        self.assertEqual(fiscal_lines.mapped("partner_order_line"), ["1", "2"])
+        self.assertEqual(bill_lines[0].quantity, 1.0)
+        self.assertEqual(bill_lines[0].price_unit, 16.0)
+        self.assertEqual(bill_lines[1].quantity, 1.0)
+        self.assertEqual(bill_lines[1].price_unit, 4.0)
+        self.assertFalse(order.dfe_line_warning)
+
     def test_import_does_not_split_when_the_service_total_differs(self):
         supplier = self._supplier()
         development = self.env["product.product"].create(
