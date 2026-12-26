@@ -15,9 +15,11 @@ from odoo.tools.misc import formatLang
 class DfeDocument(models.Model):
     _inherit = "l10n_br_fiscal_dfe.document"
 
-    purchase_order_ids = fields.One2many(
+    purchase_order_ids = fields.Many2many(
         comodel_name="purchase.order",
-        inverse_name="dfe_document_id",
+        relation="purchase_order_dfe_document_rel",
+        column1="document_id",
+        column2="order_id",
         string="Purchase Orders",
     )
     purchase_order_id = fields.Many2one(
@@ -67,6 +69,11 @@ class DfeDocument(models.Model):
         help="Bill block reason, or a warning when the DF-e amount differs "
         "from the purchase order currently open.",
     )
+    dfe_show_unlink = fields.Boolean(
+        compute="_compute_dfe_bill_block_reason",
+        help="True when this document is linked to the open purchase order "
+        "and that note has no vendor bill.",
+    )
     utilization = fields.Selection(
         selection_add=[("linked", "Linked")],
         help="Available while the document is still authorized at the "
@@ -97,7 +104,7 @@ class DfeDocument(models.Model):
         "dfe_ids.document_type_dfe",
         "dfe_ids.attachment_id",
         "purchase_order_ids.state",
-        "purchase_order_ids.dfe_document_id",
+        "purchase_order_ids.dfe_document_ids",
     )
     def _compute_purchase_link_order_id(self):
         for record in self:
@@ -115,7 +122,7 @@ class DfeDocument(models.Model):
         "document_amount",
         "fiscal_document_id",
         "purchase_order_ids.state",
-        "purchase_order_ids.dfe_document_id",
+        "purchase_order_ids.dfe_document_ids",
         "dfe_ids.document_type_dfe",
         "dfe_ids.attachment_id",
     )
@@ -137,13 +144,18 @@ class DfeDocument(models.Model):
                 preselected_id and record.id == preselected_id and not reason
             )
             record.dfe_show_import_bill = confirmed and not reason
-            already_linked = bool(order) and order.dfe_document_id == record
+            already_linked = bool(order) and record in order.dfe_document_ids
             record.dfe_show_link = bool(order) and not link_reason
             record.dfe_show_fill = (
                 bool(order)
                 and draft
                 and record._has_complete_xml()
                 and (not link_reason or already_linked)
+            )
+            record.dfe_show_unlink = bool(
+                already_linked
+                and order.state != "cancel"
+                and not order._dfe_open_vendor_bills(record)
             )
             record.dfe_candidate_reason = reason or record._dfe_amount_mismatch_reason(
                 order
@@ -153,9 +165,8 @@ class DfeDocument(models.Model):
         """Return why this document cannot become a vendor bill of ``order``.
 
         A link to ``order`` itself is not a block: importing again reuses
-        the bill. A link to another open purchase order is. When ``order``
-        is already linked to a different document, the other notes stay
-        visible and cannot be imported onto that order.
+        the bill. A link to another open purchase order is. Other notes
+        of the same supplier can still be imported onto ``order``.
         """
         self.ensure_one()
         state = self.document_state
@@ -185,10 +196,6 @@ class DfeDocument(models.Model):
             return _("This document is already linked to %(order)s.") % {
                 "order": orders[:1].display_name
             }
-        if order and order.dfe_document_id and order.dfe_document_id != self:
-            return _("This purchase order is already linked to %(document)s.") % {
-                "document": order.dfe_document_id.display_name
-            }
         return False
 
     def _get_dfe_link_block_reason(self, order=None):
@@ -203,11 +210,7 @@ class DfeDocument(models.Model):
             return _("Open the purchase order to link this DF-e.")
         if order.state == "cancel":
             return _("A cancelled purchase order cannot be linked to a DF-e.")
-        if order.dfe_document_id and order.dfe_document_id != self:
-            return _("This purchase order is already linked to %(document)s.") % {
-                "document": order.dfe_document_id.display_name
-            }
-        if order.dfe_document_id == self:
+        if self in order.dfe_document_ids:
             return _("This document is already linked to this purchase order.")
         state = self.document_state
         if state == "3":
@@ -235,19 +238,32 @@ class DfeDocument(models.Model):
         return False
 
     def _dfe_amount_mismatch_reason(self, order):
-        """Warn when this document total differs from the open purchase order."""
+        """Warn when this document total differs from the open purchase order.
+
+        A note that covers only some lines is compared with those lines
+        when each product is unique on both sides. A different total
+        against the whole order is then expected.
+        """
         self.ensure_one()
         if not order:
             return False
         currency = order.currency_id or self.currency_id or order.company_id.currency_id
         precision = currency.decimal_places if currency else 2
-        if float_compare(
-            self.document_amount or 0.0,
+        amount = self.document_amount or 0.0
+        if not float_compare(
+            amount,
             order.amount_total or 0.0,
             precision_digits=precision,
         ):
-            return _("The DF-e amount differs from the purchase order.")
-        return False
+            return False
+        matched = order._dfe_unique_product_lines(self)
+        if matched and not float_compare(
+            amount,
+            sum(matched.mapped("price_subtotal")),
+            precision_digits=precision,
+        ):
+            return False
+        return _("The DF-e amount differs from the purchase order.")
 
     def action_preview_pdf_for_purchase(self):
         """Open this document PDF from the purchase candidate list."""
@@ -268,6 +284,17 @@ class DfeDocument(models.Model):
         if not order:
             raise UserError(_("Open the purchase order to link this DF-e."))
         order.action_link_dfe(self)
+        return order._dfe_reload_action()
+
+    def action_unlink_dfe_for_purchase(self):
+        """Unlink this document from the purchase order currently open."""
+        self.ensure_one()
+        order = self.env["purchase.order"].browse(
+            self.env.context.get("purchase_order_id")
+        )
+        if not order:
+            raise UserError(_("Open the purchase order to unlink this DF-e."))
+        order.action_unlink_dfe(self)
         return order._dfe_reload_action()
 
     def action_fill_purchase_order_from_dfe(self):
@@ -481,6 +508,14 @@ class DfeDocument(models.Model):
                 values.append(text)
         return values
 
+    def _dfe_preview_products(self):
+        """Products already mapped on the fiscal document, when it exists."""
+        self.ensure_one()
+        fiscal = self.fiscal_document_id
+        if fiscal and fiscal.fiscal_line_ids:
+            return fiscal.fiscal_line_ids.mapped("product_id")
+        return self.env["product.product"]
+
     def _dfe_item_refs(self):
         """``xPed`` and item of each complete XML line, in document order.
 
@@ -532,8 +567,8 @@ class DfeDocument(models.Model):
 
         The same three keys used to match a bill line apply here: the
         order name, the vendor reference and the line partner order.
-        A cancelled order, or one already linked to another inbox
-        document, is left out.
+        A cancelled order is left out. An order already linked to another
+        inbox document stays, because one order can hold several notes.
         """
         self.ensure_one()
         refs = self._xped_values()
@@ -550,9 +585,7 @@ class DfeDocument(models.Model):
                 *ref_domain,
             ]
         )
-        return orders.filtered(
-            lambda order: not order.dfe_document_id or order.dfe_document_id == self
-        )
+        return orders
 
     def _link_cited_purchase_order(self, order):
         """Attach this document to ``order`` and open it.
@@ -562,7 +595,7 @@ class DfeDocument(models.Model):
         """
         self.ensure_one()
         order.ensure_one()
-        order.dfe_document_id = self
+        order._link_dfe_document(self)
         return self._action_open_purchase_orders(order)
 
     def _action_choose_cited_purchase_order(self, orders):

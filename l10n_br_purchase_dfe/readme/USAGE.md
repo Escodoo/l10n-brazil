@@ -21,26 +21,35 @@ mostra as NF-e e NFS-e elegíveis daquele fornecedor. Com um único
 documento, a faixa traz tipo, série, número, data, valor, **PDF**,
 **Link DF-e** e, no rascunho, **Fill from DF-e**. **Import DF-e**
 aparece depois de confirmar o pedido. Com vários, a faixa informa a
-quantidade e **Choose DF-e** abre a lista. **PDF** abre o DANFE ou o
-DANFSE em outra aba. Quando o pedido já está vinculado e ainda não
-tem fatura, **Unlink DF-e** solta a nota e mantém as linhas. O
-documento vinculado aparece no pedido pelo tipo, o número e a chave,
-sem abrir o formulário da caixa.
+quantidade e **DF-es** abre a lista. Quando mais de uma nota ainda
+não tem fatura, **Import DF-e** fica ao lado e cria uma fatura em
+rascunho para cada nota. **PDF** abre o DANFE ou o DANFSE em outra
+aba. O mesmo pedido pode receber várias notas do
+fornecedor. Cada **Link DF-e**, **Fill from DF-e** e **Import DF-e**
+acrescenta a nota e não solta as anteriores. Quando só uma nota está
+vinculada e ainda não tem fatura, **Unlink DF-e** solta essa nota e
+mantém as linhas. Com várias notas, o unlink fica na lista, na linha
+já ligada. As notas vinculadas aparecem no pedido pelo tipo e o
+número; com uma só, a chave também aparece, sem abrir o formulário
+da caixa.
 
 **Link DF-e** só grava a nota no pedido. As linhas permanecem como o
 comprador lançou, e a fatura não é criada. O `xPed` não é exigido
 nesse clique. **Fill from DF-e** abre a prévia e, na confirmação,
-grava fornecedor, linhas, quantidade, preço e impostos no rascunho,
-sem criar fatura. Se o rascunho já tiver linhas, a prévia avisa. Quando
-cada linha da prévia corresponde a uma linha do pedido, a confirmação
-atualiza essas linhas e mantém o que já estava nelas, como o produto,
-a distribuição analítica e o desconto. Quando as linhas não casam, a
-confirmação substitui as linhas do rascunho e pede uma confirmação
-antes de apagá-las. Quando a nota tem um único
-serviço e as linhas de serviço do rascunho somam o valor da nota, a
+grava quantidade, preço e impostos nas linhas daquela nota, sem
+criar fatura. Se o rascunho já tiver linhas, a prévia avisa. A linha
+casa sozinha quando o `xPed` e o `nItemPed` citam o pedido, ou quando
+o produto é único nos dois lados. Quando a nota tem um único
+serviço e as linhas de serviço ainda livres somam o valor da nota, a
 prévia mantém essas linhas, com a quantidade do pedido e o preço
-unitário que preserva o total de cada linha. Cada linha gerada ou
-preenchida pela DF-e guarda o pedido e o item da nota. Se o XML já
+unitário que preserva o total de cada linha, mesmo que o pedido
+também tenha mercadoria. Se o produto se repetir, ou a NFS-e trouxer
+o produto padrão da empresa contra linhas de serviço distintas, o
+comprador escolhe a linha do pedido na prévia. A confirmação atualiza
+só as linhas casadas e mantém o produto, a distribuição analítica e
+o desconto. As outras linhas do rascunho ficam. Linha da prévia sem
+par entra como linha nova. Cada linha gerada ou preenchida pela DF-e
+guarda o pedido, o item daquela nota e a nota de origem. Se o XML já
 trouxe `xPed` e `nItemPed`, esses valores permanecem.
 
 O botão **DF-e**, ao lado das faturas, abre a lista completa.
@@ -48,11 +57,12 @@ Bloqueadas aparecem com o motivo e sem o botão de importar. Abrir a
 lista não grava nada. Cada linha mostra a série e tem **PDF**, que
 gera o DANFE ou o DANFSE a partir do XML completo, **Link DF-e**,
 **Fill from DF-e** no rascunho e **Import DF-e** no pedido confirmado.
-Quando o pedido já está vinculado a uma nota, **Import DF-e** fica só
-nessa nota. As outras do mesmo fornecedor continuam na lista, com o
-motivo, e o PDF segue disponível. Se o valor da nota diferir do total
-do pedido, a coluna **Reason** avisa, sem bloquear o vínculo nem a
-importação. Depois de **Import DF-e**, o pedido informa a fatura em
+As outras notas do mesmo fornecedor continuam na lista e podem ser
+importadas no mesmo pedido. O PDF segue disponível. Se o valor da
+nota diferir do total do pedido, a coluna **Reason** avisa, sem
+bloquear o vínculo nem a importação. Quando o produto da nota é
+único e o subtotal dessas linhas fecha com a nota, o aviso não
+aparece. Depois de **Import DF-e**, o pedido informa a fatura em
 rascunho.
 Pedido cancelado ou já faturado esconde a faixa e o botão. Em rascunho
 ou enviado a faixa continua visível, sem o botão de importar.
@@ -63,8 +73,9 @@ gravada na linha gerada pela DF-e, ou uma única linha dos dois lados.
 Nesse caso a fatura usa o produto da linha do pedido, inclusive quando
 a NFS-e já tinha recebido o produto padrão da empresa. O preço e a
 descrição do XML permanecem. Duas linhas no pedido, sem essa marca,
-não escolhem o produto. Valor parecido não casa. Linha sem par fica
-sem vínculo, e o pedido avisa as linhas que sobraram.
+não escolhem o produto. Valor parecido não casa. Linha da fatura sem
+par fica sem vínculo, e o pedido avisa essas linhas. As linhas do
+pedido que outra nota ainda vai cobrir não entram nesse aviso.
 
 Quando a nota tem um único serviço e o pedido tem várias linhas de
 serviço cujos valores somam o valor da nota, a fatura ganha uma linha
@@ -86,8 +97,9 @@ pode estar em rascunho; a faixa do pedido continua pedindo a
 confirmação antes de **Import DF-e**. Vários pedidos citados
 abrem uma lista só deles, e o vínculo só é gravado no pedido escolhido.
 Sem `xPed`, ou sem pedido correspondente, o botão continua
-**Purchase Order** e cria um pedido novo. Pedido cancelado, ou já
-vinculado a outro documento da caixa, fica de fora.
+**Purchase Order** e cria um pedido novo. Pedido cancelado fica de
+fora. Pedido já vinculado a outra nota do mesmo fornecedor continua
+elegível.
 
 Quando a origem cancela um documento que está só vinculado a um pedido
 de compra, o pedido recebe uma atividade e uma nota no chatter. A nota

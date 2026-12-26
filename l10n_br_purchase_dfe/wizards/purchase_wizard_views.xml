@@ -42,7 +42,12 @@
                         <field name="quantity" />
                         <field name="uom_id" />
                         <field name="currency_id" column_invisible="1" />
-                        <field name="purchase_line_id" column_invisible="1" />
+                        <field name="allowed_purchase_line_ids" column_invisible="1" />
+                        <field
+                            name="purchase_line_id"
+                            invisible="not parent.purchase_order_id"
+                            options="{'no_create': True}"
+                        />
                         <field name="price_unit" />
                     </list>
                 </field>

@@ -11,17 +11,19 @@
         <field name="arch" type="xml">
             <field name="fiscal_operation_id" position="after">
                 <field name="dfe_document_id" invisible="1" />
+                <field name="dfe_document_ids" invisible="1" />
+                <field name="dfe_linked_count" invisible="1" />
                 <field
                     name="dfe_document_display"
                     readonly="1"
-                    invisible="not dfe_document_id"
+                    invisible="not dfe_document_ids"
                 />
                 <field
                     name="dfe_access_key"
                     readonly="1"
                     widget="CopyClipboardChar"
                     class="text-nowrap"
-                    invisible="not dfe_document_id"
+                    invisible="dfe_linked_count != 1"
                 />
             </field>
             <xpath expr="//sheet" position="before">
@@ -31,6 +33,7 @@
                 <field name="dfe_show_link" invisible="1" />
                 <field name="dfe_show_fill" invisible="1" />
                 <field name="dfe_show_unlink" invisible="1" />
+                <field name="dfe_show_import_all" invisible="1" />
                 <div
                     class="alert alert-info d-flex align-items-center flex-wrap gap-2 mb-0"
                     role="status"
@@ -95,9 +98,17 @@
                         <button
                             name="action_view_dfe_candidates"
                             type="object"
-                            string="Choose DF-e"
+                            string="DF-es"
                             class="btn btn-primary"
                             groups="purchase.group_purchase_user"
+                        />
+                        <button
+                            name="action_import_eligible_dfe_bills"
+                            type="object"
+                            string="Import DF-e"
+                            class="btn btn-primary"
+                            groups="purchase.group_purchase_user"
+                            invisible="not dfe_show_import_all"
                         />
                     </span>
                     <button
@@ -208,6 +219,16 @@
                 <field name="dfe_show_import_bill" column_invisible="1" />
                 <field name="dfe_show_link" column_invisible="1" />
                 <field name="dfe_show_fill" column_invisible="1" />
+                <field name="dfe_show_unlink" column_invisible="1" />
+                <button
+                    name="action_unlink_dfe_for_purchase"
+                    type="object"
+                    string="Unlink DF-e"
+                    icon="fa-unlink"
+                    groups="purchase.group_purchase_user"
+                    invisible="not dfe_show_unlink"
+                    confirm="This unlinks the DF-e from the purchase order. Continue?"
+                />
             </list>
         </field>
     </record>

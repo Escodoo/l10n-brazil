@@ -123,7 +123,7 @@ class DocumentImportWizard(models.TransientModel):
                     "company_id": move.company_id.id,
                     "currency_id": move.currency_id.id,
                     "fiscal_operation_id": operation.id,
-                    "dfe_document_id": inbox.id,
+                    "dfe_document_ids": [Command.link(inbox.id)] if inbox else False,
                     "partner_ref": fiscal_document.document_number
                     or fiscal_document.document_key,
                     "origin": fiscal_document.document_key,
