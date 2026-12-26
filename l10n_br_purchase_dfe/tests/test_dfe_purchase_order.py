@@ -1035,7 +1035,7 @@ class TestDfePurchaseOrder(TransactionCase):
             wizard.with_context(lang="en_US").warning,
         )
         action = wizard.action_confirm()
-        self.assertEqual(action["res_id"], order.id)
+        self.assertEqual(action["tag"], "soft_reload")
         self.assertEqual(order.dfe_document_id, document)
         self.assertEqual(order.order_line, line)
         self.assertEqual(len(order.order_line), 1)
@@ -1089,7 +1089,9 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertEqual(wizard.line_ids.name, "Consulting")
         self.assertEqual(wizard.line_ids.quantity, 1.0)
         self.assertAlmostEqual(wizard.line_ids.price_unit, 20.0)
-        self.assertIn("updates", wizard.with_context(lang="en_US").warning)
+        warning = wizard.with_context(lang="en_US").warning
+        self.assertIn("updates", warning)
+        self.assertIn("keeps the product already on the order", warning)
         self.assertFalse(wizard.replace_order_lines)
 
     def _analytic_account(self, name):
@@ -1577,10 +1579,14 @@ class TestDfePurchaseOrder(TransactionCase):
         with patch.object(
             type(document),
             "make_pdf",
-            return_value={"type": "ir.actions.act_url", "url": "/dfe.pdf"},
+            return_value={
+                "type": "ir.actions.act_url",
+                "url": "/web/content/1?download=true",
+            },
         ):
             action = order.action_pdf_preselected_dfe_bill()
-        self.assertEqual(action["url"], "/dfe.pdf")
+        self.assertEqual(action["url"], "/web/content/1?download=false")
+        self.assertEqual(action["target"], "new")
         self._inbox(
             _nfe_access_key(SUPPLIER_CNPJ, "92013"),
             supplier,
@@ -2318,7 +2324,8 @@ class TestDfePurchaseOrder(TransactionCase):
         candidate_arch = document.get_view(candidates.id, view_type="list")["arch"]
         self.assertIn("dfe_bill_block_reason", candidate_arch)
         self.assertIn('name="serie"', candidate_arch)
-        self.assertIn('name="make_pdf"', candidate_arch)
+        self.assertIn('name="action_preview_pdf_for_purchase"', candidate_arch)
+        self.assertIn("dfe_candidate_reason", candidate_arch)
         self.assertIn("Import DF-e", candidate_arch)
         self.assertIn("Link DF-e", candidate_arch)
         self.assertIn("Fill from DF-e", candidate_arch)
@@ -2327,7 +2334,10 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertIn("action_pdf_preselected_dfe_bill", form["arch"])
         self.assertIn("action_link_preselected_dfe", form["arch"])
         self.assertIn("action_fill_preselected_dfe", form["arch"])
+        self.assertIn("action_unlink_dfe", form["arch"])
         self.assertIn("dfe_preselected_serie", form["arch"])
+        self.assertIn("dfe_document_display", form["arch"])
+        self.assertIn("dfe_access_key", form["arch"])
         wizard_form = self.env["l10n_br_fiscal_dfe.purchase.wizard"].get_view(
             view_type="form"
         )
@@ -2819,7 +2829,8 @@ class TestDfePurchaseOrder(TransactionCase):
         action = document.with_context(
             purchase_order_id=order.id
         ).action_import_vendor_bill_for_purchase()
-        self.assertEqual(action["res_id"], order.id)
+        self.assertEqual(action["tag"], "display_notification")
+        self.assertEqual(action["params"]["next"]["tag"], "soft_reload")
         order.partner_ref = "REF93013"
         order.order_line.partner_order = False
         order.order_line.partner_order_line = "1"
@@ -2897,7 +2908,9 @@ class TestDfePurchaseOrder(TransactionCase):
                 "amount_total": 15.0,
             }
         )
-        purchase_wizard = self.env["l10n_br_fiscal_dfe.purchase.wizard"]
+        purchase_wizard = self.env["l10n_br_fiscal_dfe.purchase.wizard"].with_context(
+            lang="en_US"
+        )
         lines = purchase_wizard._lines_from_import_wizard(preview)
         if "product_id" in preview._fields:
             self.assertEqual(lines[0]["name"], "Service")
@@ -3382,3 +3395,135 @@ class TestDfePurchaseOrder(TransactionCase):
         body = self._source_cancel_purchase_notes(order)[:1].body
         self.assertNotIn("<script>", body)
         self.assertIn("&lt;script&gt;", body)
+
+    def test_unlinking_the_dfe_leaves_the_purchase_lines(self):
+        supplier = self._supplier()
+        document = self._inbox(
+            _nfe_access_key(SUPPLIER_CNPJ, "92019"),
+            supplier,
+            "92019",
+        )
+        order = self._purchase_order(supplier, [self._purchase_line(self.product)])
+        line = order.order_line
+        order.action_link_dfe(document)
+        self.assertTrue(order.dfe_show_unlink)
+        self.assertEqual(order.dfe_access_key, document.access_key)
+        self.assertIn("92019", order.dfe_document_display)
+        order.action_unlink_dfe()
+        self.assertFalse(order.dfe_document_id)
+        self.assertEqual(order.order_line, line)
+        self.assertFalse(order.dfe_show_unlink)
+        self.assertEqual(document.utilization, "available")
+        with self.assertRaisesRegex(UserError, "not linked"):
+            order.with_context(lang="en_US").action_unlink_dfe()
+
+    def test_unlink_refuses_when_a_vendor_bill_exists(self):
+        supplier = self._supplier()
+        document = self._inbox(
+            _nfe_access_key(SUPPLIER_CNPJ, "92020"),
+            supplier,
+            "92020",
+        )
+        order = self._purchase_order(
+            supplier, [self._purchase_line(self.product)], confirm=True
+        )
+        order.action_link_dfe(document)
+        self.env["account.move"].create(
+            {
+                "move_type": "in_invoice",
+                "partner_id": supplier.id,
+                "invoice_origin": order.name,
+                "invoice_line_ids": [
+                    Command.create(
+                        {
+                            "product_id": self.product.id,
+                            "quantity": 1.0,
+                            "price_unit": 80.0,
+                            "purchase_line_id": order.order_line.id,
+                        }
+                    )
+                ],
+            }
+        )
+        order.invalidate_recordset(["invoice_ids", "dfe_show_unlink", "invoice_status"])
+        self.assertFalse(order.dfe_show_unlink)
+        with self.assertRaisesRegex(UserError, "Cancel the vendor bill"):
+            order.with_context(lang="en_US").action_unlink_dfe()
+        self.assertEqual(order.dfe_document_id, document)
+        unmatched = self.env["account.move"].create(
+            {
+                "move_type": "in_invoice",
+                "partner_id": supplier.id,
+                "invoice_origin": order.name,
+                "invoice_line_ids": [
+                    Command.create(
+                        {
+                            "product_id": self.product.id,
+                            "quantity": 1.0,
+                            "price_unit": 80.0,
+                        }
+                    )
+                ],
+            }
+        )
+        order.invoice_ids.button_cancel()
+        order.invalidate_recordset(["invoice_ids", "dfe_show_unlink", "invoice_status"])
+        self.assertFalse(
+            order.invoice_ids.filtered(lambda move: move.state != "cancel")
+        )
+        self.assertEqual(unmatched.state, "draft")
+        self.assertFalse(order.dfe_show_unlink)
+        with self.assertRaisesRegex(UserError, "Cancel the vendor bill"):
+            order.with_context(lang="en_US").action_unlink_dfe()
+
+    def test_candidate_reason_warns_when_the_amount_differs(self):
+        supplier = self._supplier()
+        matching = self._inbox(
+            _nfe_access_key(SUPPLIER_CNPJ, "92021"),
+            supplier,
+            "92021",
+        )
+        other = self._inbox(
+            _nfe_access_key(SUPPLIER_CNPJ, "92022"),
+            supplier,
+            "92022",
+        )
+        matching.document_amount = 80.0
+        other.document_amount = 120.0
+        order = self._purchase_order(supplier, [self._purchase_line(self.product)])
+        listed_matching = matching.with_context(
+            dfe_purchase_order_id=order.id,
+            dfe_purchase_order_state=order.state,
+            lang="en_US",
+        )
+        listed_other = other.with_context(
+            dfe_purchase_order_id=order.id,
+            dfe_purchase_order_state=order.state,
+            lang="en_US",
+        )
+        listed_matching.invalidate_recordset(
+            ["dfe_bill_block_reason", "dfe_candidate_reason"]
+        )
+        listed_other.invalidate_recordset(
+            ["dfe_bill_block_reason", "dfe_candidate_reason"]
+        )
+        self.assertFalse(listed_matching.dfe_bill_block_reason)
+        self.assertFalse(listed_matching.dfe_candidate_reason)
+        self.assertFalse(listed_other.dfe_bill_block_reason)
+        self.assertIn("differs", listed_other.dfe_candidate_reason)
+        action = order.action_view_dfe_candidates()
+        self.assertEqual(action["name"], "Choose DF-e")
+
+    def test_link_from_the_candidate_list_reloads_the_order(self):
+        supplier = self._supplier()
+        document = self._inbox(
+            _nfe_access_key(SUPPLIER_CNPJ, "92023"),
+            supplier,
+            "92023",
+        )
+        order = self._purchase_order(supplier, [self._purchase_line(self.product)])
+        action = document.with_context(
+            purchase_order_id=order.id
+        ).action_link_dfe_for_purchase()
+        self.assertEqual(action["tag"], "soft_reload")
+        self.assertEqual(order.dfe_document_id, document)

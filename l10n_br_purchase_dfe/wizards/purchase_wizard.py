@@ -15,6 +15,10 @@ class DfePurchaseWizard(models.TransientModel):
         required=True,
         readonly=True,
     )
+    dfe_access_key = fields.Char(
+        related="dfe_document_id.access_key",
+        string="DF-e Access Key",
+    )
     purchase_order_id = fields.Many2one(
         comodel_name="purchase.order",
         string="Purchase Order",
@@ -85,7 +89,8 @@ class DfePurchaseWizard(models.TransientModel):
                 }
             elif wizard._matched_purchase_lines():
                 wizard.warning = _(
-                    "Confirming updates the current purchase order lines."
+                    "Confirming updates the current purchase order lines "
+                    "and keeps the product already on the order."
                 )
             elif wizard.purchase_order_id.order_line:
                 wizard.warning = _(
@@ -348,7 +353,7 @@ class DfePurchaseWizard(models.TransientModel):
         else:
             self._replace_purchase_lines(order, document)
         order._stamp_dfe_item_refs(document)
-        return document._action_open_purchase_orders(order)
+        return order._dfe_reload_action()
 
     def _product_order_lines(self, order):
         return order.order_line.filtered(

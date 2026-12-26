@@ -73,8 +73,47 @@ class PurchaseOrder(models.Model):
     dfe_line_warning = fields.Char(
         help="Purchase lines left without a DF-e line after the last import.",
     )
+    dfe_access_key = fields.Char(
+        related="dfe_document_id.access_key",
+        string="DF-e Access Key",
+    )
+    dfe_document_display = fields.Char(
+        compute="_compute_dfe_document_display",
+        string="Linked DF-e",
+    )
+    dfe_show_unlink = fields.Boolean(
+        compute="_compute_dfe_candidates",
+        help="True when this order is linked to a DF-e and has no vendor bill.",
+    )
 
-    @api.depends("partner_id", "company_id", "state", "dfe_document_id")
+    @api.depends(
+        "dfe_document_id",
+        "dfe_document_id.document_number",
+        "dfe_document_id.fiscal_type",
+    )
+    def _compute_dfe_document_display(self):
+        for order in self:
+            document = order.dfe_document_id
+            if not document:
+                order.dfe_document_display = False
+                continue
+            labels = dict(
+                document._fields["fiscal_type"]._description_selection(order.env)
+            )
+            fiscal_type = labels.get(document.fiscal_type) or document.fiscal_type or ""
+            number = document.document_number or ""
+            order.dfe_document_display = " ".join(
+                part for part in (fiscal_type, number) if part
+            )
+
+    @api.depends(
+        "partner_id",
+        "company_id",
+        "state",
+        "dfe_document_id",
+        "invoice_ids.state",
+        "invoice_status",
+    )
     def _compute_dfe_candidates(self):
         for order in self:
             documents = order._supplier_dfe_documents()
@@ -88,6 +127,7 @@ class PurchaseOrder(models.Model):
                     "dfe_show_import_bill",
                     "dfe_show_link",
                     "dfe_show_fill",
+                    "dfe_candidate_reason",
                 ]
             )
             contextual = documents.with_context(
@@ -111,6 +151,12 @@ class PurchaseOrder(models.Model):
             order.dfe_preselected_currency_id = order.currency_id
             order.dfe_show_link = False
             order.dfe_show_fill = False
+            order.dfe_show_unlink = bool(
+                order.dfe_document_id
+                and order.state != "cancel"
+                and order.invoice_status != "invoiced"
+                and not order._dfe_open_vendor_bills()
+            )
             if preselected:
                 labels = dict(
                     preselected._fields["fiscal_type"]._description_selection(order.env)
@@ -204,6 +250,56 @@ class PurchaseOrder(models.Model):
         self.dfe_document_id = document
         return True
 
+    def _dfe_open_vendor_bills(self):
+        """Vendor bills of this order that are not cancelled.
+
+        ``invoice_ids`` only sees bills whose lines point at a purchase
+        line. An imported DF-e bill can stay unlinked when the products
+        do not match, so the origin and the DF-e key are checked too.
+        """
+        self.ensure_one()
+        bills = self.invoice_ids.filtered(lambda move: move.state != "cancel")
+        if self.name:
+            origin_bills = self.env["account.move"].search(
+                [
+                    ("move_type", "in", ("in_invoice", "in_refund")),
+                    ("invoice_origin", "=", self.name),
+                    ("state", "!=", "cancel"),
+                    ("company_id", "=", self.company_id.id),
+                ]
+            )
+            bills |= origin_bills
+        document = self.dfe_document_id
+        move_fields = self.env["account.move"]._fields
+        if document and document.access_key and "fiscal_document_id" in move_fields:
+            key_bills = self.env["account.move"].search(
+                [
+                    ("move_type", "in", ("in_invoice", "in_refund")),
+                    ("state", "!=", "cancel"),
+                    ("company_id", "=", self.company_id.id),
+                    ("fiscal_document_id.document_key", "=", document.access_key),
+                ]
+            )
+            bills |= key_bills
+        return bills
+
+    def action_unlink_dfe(self):
+        """Detach the linked DF-e and leave the purchase lines unchanged.
+
+        A vendor bill keeps the document on the order. Cancel that bill
+        before unlinking. Unlinking does not change utilization of a
+        document that is still posted.
+        """
+        self.ensure_one()
+        if not self.dfe_document_id:
+            raise UserError(_("This purchase order is not linked to a DF-e."))
+        if self.state == "cancel":
+            raise UserError(_("A cancelled purchase order cannot unlink a DF-e."))
+        if self._dfe_open_vendor_bills():
+            raise UserError(_("Cancel the vendor bill before unlinking the DF-e."))
+        self.dfe_document_id = False
+        return True
+
     def action_link_preselected_dfe(self):
         """Link the only eligible inbox document of this order."""
         self.ensure_one()
@@ -283,7 +379,7 @@ class PurchaseOrder(models.Model):
         self.dfe_document_id = document
         if not move.invoice_origin:
             move.invoice_origin = self.name
-        return True
+        return self._dfe_import_notification(move)
 
     def action_import_preselected_dfe_bill(self):
         """Import the only eligible inbox document of this order."""
@@ -297,14 +393,47 @@ class PurchaseOrder(models.Model):
         self.ensure_one()
         if not self.dfe_preselected_id:
             raise UserError(_("Choose a DF-e document to open the PDF."))
-        return self.dfe_preselected_id.make_pdf()
+        return self._preview_dfe_pdf(self.dfe_preselected_id)
+
+    def _preview_dfe_pdf(self, document):
+        """Open the DANFE or DANFSE in a new tab instead of downloading it."""
+        self.ensure_one()
+        document.ensure_one()
+        action = document.make_pdf()
+        if not isinstance(action, dict) or action.get("type") != "ir.actions.act_url":
+            return action
+        url = action.get("url") or ""
+        action = dict(action)
+        action["url"] = url.replace("download=true", "download=false")
+        action["target"] = "new"
+        return action
+
+    def _dfe_reload_action(self):
+        """Reload the purchase order already on screen."""
+        return {"type": "ir.actions.client", "tag": "soft_reload"}
+
+    def _dfe_import_notification(self, move):
+        """Tell the buyer that the vendor bill was imported, then reload."""
+        self.ensure_one()
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Vendor bill imported"),
+                "message": _("Draft vendor bill %(bill)s was created from the DF-e.")
+                % {"bill": move.display_name},
+                "type": "success",
+                "sticky": False,
+                "next": self._dfe_reload_action(),
+            },
+        }
 
     def action_view_dfe_candidates(self):
         """Open the supplier documents. Opening the list changes nothing."""
         self.ensure_one()
         return {
             "type": "ir.actions.act_window",
-            "name": _("DF-e"),
+            "name": _("Choose DF-e"),
             "res_model": "l10n_br_fiscal_dfe.document",
             "view_mode": "list",
             "views": [

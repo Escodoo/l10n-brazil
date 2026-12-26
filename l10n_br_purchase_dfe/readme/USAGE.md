@@ -21,7 +21,11 @@ mostra as NF-e e NFS-e elegíveis daquele fornecedor. Com um único
 documento, a faixa traz tipo, série, número, data, valor, **PDF**,
 **Link DF-e** e, no rascunho, **Fill from DF-e**. **Import DF-e**
 aparece depois de confirmar o pedido. Com vários, a faixa informa a
-quantidade e **Choose DF-e** abre a lista.
+quantidade e **Choose DF-e** abre a lista. **PDF** abre o DANFE ou o
+DANFSE em outra aba. Quando o pedido já está vinculado e ainda não
+tem fatura, **Unlink DF-e** solta a nota e mantém as linhas. O
+documento vinculado aparece no pedido pelo tipo, o número e a chave,
+sem abrir o formulário da caixa.
 
 **Link DF-e** só grava a nota no pedido. As linhas permanecem como o
 comprador lançou, e a fatura não é criada. O `xPed` não é exigido
@@ -29,8 +33,8 @@ nesse clique. **Fill from DF-e** abre a prévia e, na confirmação,
 grava fornecedor, linhas, quantidade, preço e impostos no rascunho,
 sem criar fatura. Se o rascunho já tiver linhas, a prévia avisa. Quando
 cada linha da prévia corresponde a uma linha do pedido, a confirmação
-atualiza essas linhas e mantém o que já estava nelas, como a
-distribuição analítica e o desconto. Quando as linhas não casam, a
+atualiza essas linhas e mantém o que já estava nelas, como o produto,
+a distribuição analítica e o desconto. Quando as linhas não casam, a
 confirmação substitui as linhas do rascunho e pede uma confirmação
 antes de apagá-las. Quando a nota tem um único
 serviço e as linhas de serviço do rascunho somam o valor da nota, a
@@ -46,7 +50,10 @@ gera o DANFE ou o DANFSE a partir do XML completo, **Link DF-e**,
 **Fill from DF-e** no rascunho e **Import DF-e** no pedido confirmado.
 Quando o pedido já está vinculado a uma nota, **Import DF-e** fica só
 nessa nota. As outras do mesmo fornecedor continuam na lista, com o
-motivo, e o PDF segue disponível.
+motivo, e o PDF segue disponível. Se o valor da nota diferir do total
+do pedido, a coluna **Reason** avisa, sem bloquear o vínculo nem a
+importação. Depois de **Import DF-e**, o pedido informa a fatura em
+rascunho.
 Pedido cancelado ou já faturado esconde a faixa e o botão. Em rascunho
 ou enviado a faixa continua visível, sem o botão de importar.
 

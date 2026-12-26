@@ -11,7 +11,13 @@
             <form string="Purchase Order">
                 <group>
                     <group>
-                        <field name="dfe_document_id" />
+                        <field name="dfe_document_id" invisible="1" />
+                        <field
+                            name="dfe_access_key"
+                            readonly="1"
+                            widget="CopyClipboardChar"
+                            class="text-nowrap"
+                        />
                         <field
                             name="purchase_order_id"
                             invisible="not purchase_order_id"

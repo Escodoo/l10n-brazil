@@ -8,6 +8,7 @@ from markupsafe import Markup
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
+from odoo.tools import float_compare
 from odoo.tools.misc import formatLang
 
 
@@ -61,6 +62,11 @@ class DfeDocument(models.Model):
         help="True when the open purchase order is still a draft and this "
         "document can fill it, without creating a vendor bill.",
     )
+    dfe_candidate_reason = fields.Char(
+        compute="_compute_dfe_bill_block_reason",
+        help="Bill block reason, or a warning when the DF-e amount differs "
+        "from the purchase order currently open.",
+    )
     utilization = fields.Selection(
         selection_add=[("linked", "Linked")],
         help="Available while the document is still authorized at the "
@@ -106,6 +112,7 @@ class DfeDocument(models.Model):
         "document_state",
         "access_key",
         "company_id",
+        "document_amount",
         "fiscal_document_id",
         "purchase_order_ids.state",
         "purchase_order_ids.dfe_document_id",
@@ -137,6 +144,9 @@ class DfeDocument(models.Model):
                 and draft
                 and record._has_complete_xml()
                 and (not link_reason or already_linked)
+            )
+            record.dfe_candidate_reason = reason or record._dfe_amount_mismatch_reason(
+                order
             )
 
     def _get_dfe_bill_block_reason(self, order=None):
@@ -224,6 +234,31 @@ class DfeDocument(models.Model):
             }
         return False
 
+    def _dfe_amount_mismatch_reason(self, order):
+        """Warn when this document total differs from the open purchase order."""
+        self.ensure_one()
+        if not order:
+            return False
+        currency = order.currency_id or self.currency_id or order.company_id.currency_id
+        precision = currency.decimal_places if currency else 2
+        if float_compare(
+            self.document_amount or 0.0,
+            order.amount_total or 0.0,
+            precision_digits=precision,
+        ):
+            return _("The DF-e amount differs from the purchase order.")
+        return False
+
+    def action_preview_pdf_for_purchase(self):
+        """Open this document PDF from the purchase candidate list."""
+        self.ensure_one()
+        order = self.env["purchase.order"].browse(
+            self.env.context.get("purchase_order_id")
+        )
+        if order:
+            return order._preview_dfe_pdf(self)
+        return self.make_pdf()
+
     def action_link_dfe_for_purchase(self):
         """Link this document to the purchase order currently open."""
         self.ensure_one()
@@ -233,15 +268,7 @@ class DfeDocument(models.Model):
         if not order:
             raise UserError(_("Open the purchase order to link this DF-e."))
         order.action_link_dfe(self)
-        return {
-            "type": "ir.actions.act_window",
-            "name": _("Purchase Order"),
-            "res_model": "purchase.order",
-            "view_mode": "form",
-            "views": [(False, "form")],
-            "res_id": order.id,
-            "target": "current",
-        }
+        return order._dfe_reload_action()
 
     def action_fill_purchase_order_from_dfe(self):
         """Open the preview that fills the open draft purchase order."""
@@ -261,16 +288,7 @@ class DfeDocument(models.Model):
         )
         if not order:
             raise UserError(_("Open the purchase order to import this vendor bill."))
-        order.action_import_dfe_bill(self)
-        return {
-            "type": "ir.actions.act_window",
-            "name": _("Purchase Order"),
-            "res_model": "purchase.order",
-            "view_mode": "form",
-            "views": [(False, "form")],
-            "res_id": order.id,
-            "target": "current",
-        }
+        return order.action_import_dfe_bill(self)
 
     def _open_purchase_orders(self):
         """Purchase orders generated from this document that are still in use."""
