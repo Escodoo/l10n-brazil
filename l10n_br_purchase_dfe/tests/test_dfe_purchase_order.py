@@ -912,9 +912,13 @@ class TestDfePurchaseOrder(TransactionCase):
             dfe_purchase_order_state=order.state,
             purchase_order_id=order.id,
         )
-        listed.invalidate_recordset(["dfe_show_link", "dfe_show_fill"])
+        listed.invalidate_recordset(
+            ["dfe_show_link", "dfe_show_fill", "dfe_filled", "dfe_filled_label"]
+        )
         self.assertFalse(listed.dfe_show_link)
         self.assertTrue(listed.dfe_show_fill)
+        self.assertFalse(listed.dfe_filled)
+        self.assertFalse(listed.dfe_filled_label)
 
     def test_a_linked_order_can_import_another_dfe(self):
         supplier = self._supplier()
@@ -2412,6 +2416,9 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertIn("Import DF-e", candidate_arch)
         self.assertIn("Link DF-e", candidate_arch)
         self.assertIn("Fill from DF-e", candidate_arch)
+        self.assertIn('name="dfe_filled"', candidate_arch)
+        self.assertIn('name="dfe_filled_label"', candidate_arch)
+        self.assertIn("Filled", candidate_arch)
         self.assertNotIn("purchase_block_reason", candidate_arch)
         form = self.env["purchase.order"].get_view(view_type="form")
         self.assertIn("action_pdf_preselected_dfe_bill", form["arch"])
@@ -3697,10 +3704,30 @@ class TestDfePurchaseOrder(TransactionCase):
         self.assertEqual(second_line.product_id, other)
         self.assertEqual(first_line.dfe_document_id, first_document)
         self.assertFalse(second_line.dfe_document_id)
+        listed = (first_document | second_document).with_context(
+            dfe_purchase_order_id=order.id,
+            dfe_purchase_order_state=order.state,
+            purchase_order_id=order.id,
+        )
+        listed.invalidate_recordset(["dfe_filled", "dfe_filled_label"])
+        first_listed = listed.filtered(lambda doc: doc == first_document)
+        second_listed = listed.filtered(lambda doc: doc == second_document)
+        self.assertTrue(first_listed.dfe_filled)
+        self.assertEqual(
+            first_listed.with_context(lang="en_US").dfe_filled_label, "Filled"
+        )
+        self.assertFalse(second_listed.dfe_filled)
+        self.assertFalse(second_listed.dfe_filled_label)
         self._fill_from_preview(order, second_document, other, second_line)
         self.assertEqual(order.dfe_document_ids, first_document | second_document)
         self.assertEqual(second_line.dfe_document_id, second_document)
         self.assertEqual(len(order.order_line), 2)
+        listed.invalidate_recordset(["dfe_filled", "dfe_filled_label"])
+        self.assertTrue(all(listed.mapped("dfe_filled")))
+        self.assertEqual(
+            set(listed.with_context(lang="en_US").mapped("dfe_filled_label")),
+            {"Filled"},
+        )
 
     def test_fill_asks_for_the_purchase_line_when_the_product_repeats(self):
         supplier = self._supplier()

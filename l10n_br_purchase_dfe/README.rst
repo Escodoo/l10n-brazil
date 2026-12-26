@@ -107,15 +107,16 @@ O botão **DF-e**, ao lado das faturas, abre a lista completa. Bloqueadas
 aparecem com o motivo e sem o botão de importar. Abrir a lista não grava
 nada. Cada linha mostra a série e tem **PDF**, que gera o DANFE ou o
 DANFSE a partir do XML completo, **Link DF-e**, **Fill from DF-e** no
-rascunho e **Import DF-e** no pedido confirmado. As outras notas do
-mesmo fornecedor continuam na lista e podem ser importadas no mesmo
-pedido. O PDF segue disponível. Se o valor da nota diferir do total do
-pedido, a coluna **Reason** avisa, sem bloquear o vínculo nem a
-importação. Quando o produto da nota é único e o subtotal dessas linhas
-fecha com a nota, o aviso não aparece. Depois de **Import DF-e**, o
-pedido informa a fatura em rascunho. Pedido cancelado ou já faturado
-esconde a faixa e o botão. Em rascunho ou enviado a faixa continua
-visível, sem o botão de importar.
+rascunho e **Import DF-e** no pedido confirmado. A coluna **Filled**
+marca a nota que já gravou linha neste pedido. O vínculo sozinho não
+marca essa coluna. As outras notas do mesmo fornecedor continuam na
+lista e podem ser importadas no mesmo pedido. O PDF segue disponível. Se
+o valor da nota diferir do total do pedido, a coluna **Reason** avisa,
+sem bloquear o vínculo nem a importação. Quando o produto da nota é
+único e o subtotal dessas linhas fecha com a nota, o aviso não aparece.
+Depois de **Import DF-e**, o pedido informa a fatura em rascunho. Pedido
+cancelado ou já faturado esconde a faixa e o botão. Em rascunho ou
+enviado a faixa continua visível, sem o botão de importar.
 
 A fatura nasce do XML, ou reaproveita o rascunho já importado, e liga a
 linha do pedido quando o alvo é único: ``xPed`` e ``nItemPed``, a marca

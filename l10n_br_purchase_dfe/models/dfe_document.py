@@ -74,6 +74,17 @@ class DfeDocument(models.Model):
         help="True when this document is linked to the open purchase order "
         "and that note has no vendor bill.",
     )
+    dfe_filled = fields.Boolean(
+        compute="_compute_dfe_bill_block_reason",
+        help="True when a line of the open purchase order was filled from "
+        "this document. A link alone does not set this mark.",
+    )
+    dfe_filled_label = fields.Char(
+        compute="_compute_dfe_bill_block_reason",
+        string="Filled",
+        help="Filled when a line of the open purchase order was filled "
+        "from this document. Empty when the note is only linked.",
+    )
     utilization = fields.Selection(
         selection_add=[("linked", "Linked")],
         help="Available while the document is still authorized at the "
@@ -123,6 +134,7 @@ class DfeDocument(models.Model):
         "fiscal_document_id",
         "purchase_order_ids.state",
         "purchase_order_ids.dfe_document_ids",
+        "purchase_order_ids.order_line.dfe_document_id",
         "dfe_ids.document_type_dfe",
         "dfe_ids.attachment_id",
     )
@@ -157,6 +169,13 @@ class DfeDocument(models.Model):
                 and order.state != "cancel"
                 and not order._dfe_open_vendor_bills(record)
             )
+            record.dfe_filled = bool(
+                order
+                and order.order_line.filtered(
+                    lambda line, document=record: line.dfe_document_id == document
+                )
+            )
+            record.dfe_filled_label = _("Filled") if record.dfe_filled else False
             record.dfe_candidate_reason = reason or record._dfe_amount_mismatch_reason(
                 order
             )

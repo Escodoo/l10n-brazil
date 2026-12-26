@@ -174,6 +174,7 @@
                 delete="false"
                 edit="false"
                 decoration-info="dfe_is_preselected"
+                decoration-success="dfe_filled"
             >
                 <button
                     name="action_preview_pdf_for_purchase"
@@ -213,6 +214,8 @@
                 <field name="document_amount" string="Amount" />
                 <field name="currency_id" column_invisible="1" />
                 <field name="utilization" />
+                <field name="dfe_filled" column_invisible="1" />
+                <field name="dfe_filled_label" string="Filled" />
                 <field name="dfe_candidate_reason" string="Reason" />
                 <field name="dfe_bill_block_reason" column_invisible="1" />
                 <field name="dfe_is_preselected" column_invisible="1" />
