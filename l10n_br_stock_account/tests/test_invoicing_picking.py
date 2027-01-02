@@ -187,6 +187,18 @@ class InvoicingPickingTest(TestBrPickingInvoicingCommon):
             self.assertTrue(line.fiscal_operation_line_id)
             self.assertEqual(line.invoice_state, "2binvoiced")
             self.assertTrue(line.fiscal_tax_ids, "Taxes in Split Picking are missing.")
+            # The Fiscal dict copied onto the backorder Move must not bring
+            # the `quantity` (processed quantity since Odoo 17) from the
+            # original Move: a freshly split Move with no `move_line_ids`
+            # yet should compute its `quantity` (store=True, depends on
+            # `move_line_ids`) as 0, like core does, not as the original
+            # Move's already processed amount.
+            self.assertEqual(
+                line.quantity,
+                0,
+                "Backorder Move should not inherit the processed quantity "
+                "from the original Move.",
+            )
 
         self.picking_move_state(backorder)
 

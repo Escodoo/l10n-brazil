@@ -325,7 +325,12 @@ class StockMove(models.Model):
             return new_moves_vals
 
         for new_move_vals in new_moves_vals:
-            new_move_vals.update(self._prepare_br_fiscal_dict())
+            fiscal_vals = self._prepare_br_fiscal_dict()
+            # Desde o Odoo 17 o `quantity` do core significa quantidade
+            # processada: não deve vir do dict fiscal, que manteria aqui a
+            # quantidade já processada pelo Move original.
+            fiscal_vals.pop("quantity", None)
+            new_move_vals.update(fiscal_vals)
 
         return new_moves_vals
 
