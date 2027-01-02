@@ -367,7 +367,7 @@ class TestNfseImport(TransactionCase):
         product = line.product_id
         self.assertEqual(product.name, "Preliminary renovation services")
         self.assertEqual(product.operation_indicator_id, indicator)
-        self.assertEqual(line.uom_id, product.uom_po_id)
+        self.assertEqual(line.uom_id, product.uom_id)
         self.assertFalse(self.company.nfse_import_product_id)
 
     def test_without_creation_no_product_is_created(self):
