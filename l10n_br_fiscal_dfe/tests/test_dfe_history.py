@@ -172,7 +172,7 @@ class TestDfeHistory(TransactionCase):
         fiscal_document = self.env["l10n_br_fiscal.document"].create(
             {
                 "company_id": self.company.id,
-                "document_type_id": self.env.ref("l10n_br_fiscal.document_SE").id,
+                "document_type_id": self.env.ref("l10n_br_fiscal.document_55").id,
                 "partner_id": self.env.ref("l10n_br_base.res_partner_cliente1_sp").id,
                 "document_key": access_key,
                 "imported_document": True,
@@ -182,11 +182,11 @@ class TestDfeHistory(TransactionCase):
             {
                 "access_key": access_key,
                 "company_id": self.company.id,
-                "fiscal_type": "nfse",
+                "fiscal_type": "nfe",
             }
         )
         self.assertTrue(inbox._dfe_import_already_logged(fiscal_document))
-        self.assertIn("Source: ADN (NFS-e)", inbox.message_ids[0].body)
+        self.assertIn("Source: SEFAZ (NF-e)", inbox.message_ids[0].body)
         self.assertIn("Document captured", inbox.message_ids[1].body)
 
     def test_history_values_are_escaped(self):

@@ -141,7 +141,10 @@ class L10nBrFiscalDfeDocument(models.Model):
         ).create(vals_list)
         for record in records:
             record._log_dfe_history("capture", dfe=record.dfe_ids[:1])
-            imported_document = record.fiscal_document_id.filtered("imported_document")
+            imported_document = record.fiscal_document_id.filtered(
+                lambda doc, company=record.company_id: doc.imported_document
+                and doc.company_id == company
+            )
             if imported_document:
                 record._log_dfe_history("import", imported_document=imported_document)
         return records
